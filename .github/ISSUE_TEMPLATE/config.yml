@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/yanzaaa/orbit-gateway/security/advisories/new
+    about: Please report security issues privately.
+  - name: Account or billing help
+    url: https://orbitchatbox.com/support
+    about: Questions about an Orbit account, plan or payment.

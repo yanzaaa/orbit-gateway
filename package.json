@@ -2,6 +2,13 @@
   "name": "orbit-model-gateway",
   "version": "0.1.0",
   "private": true,
+  "description": "Open-source model gateway, billing and website for the Orbit desktop app",
+  "license": "MIT",
+  "homepage": "https://orbitchatbox.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yanzaaa/orbit-gateway.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=24"
