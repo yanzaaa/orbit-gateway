@@ -35,7 +35,8 @@ export function siteConfigFromEnv(env) {
   if (captchaSiteKey && !/^[0-9A-Za-z_-]{8,100}$/.test(captchaSiteKey)) {
     throw new Error('ORBIT_CAPTCHA_SITE_KEY must be a Turnstile site key.');
   }
-  return {operatorName, supportEmail, supportUrl, supportForm, captchaSiteKey, jurisdiction, downloadUrl};
+  const sourceUrl = httpsUrl(env.ORBIT_SOURCE_URL?.trim(), 'ORBIT_SOURCE_URL');
+  return {operatorName, supportEmail, supportUrl, supportForm, captchaSiteKey, sourceUrl, jurisdiction, downloadUrl};
 }
 
 const STYLE = `
@@ -135,7 +136,7 @@ function page(site, path, title, body, {doc = true} = {}) {
 <header class="wrap top"><a class="brand" href="/">${orbitMark()}Orbit</a><nav aria-label="Site">${nav}</nav></header>
 <main class="wrap${doc ? ' doc' : ''}">${body}</main>
 <footer class="wrap foot"><div><span>${site.operatorName === 'Orbit' ? '' : `Orbit is operated by ${escapeHtml(site.operatorName)}. `}Contact: ${contactHtml(site)}.</span>
-<span>Orbit is built on the open-source OpenCode project and is not affiliated with or endorsed by OpenCode, Anthropic, Amazon, or other model providers.</span></div></footer></body></html>`;
+${site.sourceUrl ? `<span>Orbit is free and open source under the MIT License. <a href="${escapeHtml(site.sourceUrl)}">View the source code</a>.</span>\n` : ''}<span>Orbit is built on the open-source OpenCode project and is not affiliated with or endorsed by OpenCode, Anthropic, Amazon, or other model providers.</span></div></footer></body></html>`;
 }
 
 function money(amount, currency) {

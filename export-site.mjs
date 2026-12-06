@@ -14,7 +14,7 @@ const site = siteConfigFromEnv({
   ORBIT_OPERATOR_NAME: config.operatorName, ORBIT_SUPPORT_EMAIL: config.supportEmail,
   ORBIT_LEGAL_JURISDICTION: config.jurisdiction, ORBIT_DOWNLOAD_URL: config.downloadUrl,
   ORBIT_SUPPORT_URL: config.supportUrl, ORBIT_SUPPORT_FORM: config.supportUrl ? '1' : undefined,
-  ORBIT_CAPTCHA_SITE_KEY: config.captchaSiteKey
+  ORBIT_CAPTCHA_SITE_KEY: config.captchaSiteKey, ORBIT_SOURCE_URL: config.sourceUrl
 });
 const plans = Array.isArray(config.plans) ? config.plans : [];
 const context = {plans: async () => plans, freeDailyLimit: config.freeDailyLimit ?? 50};

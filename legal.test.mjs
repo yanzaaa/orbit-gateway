@@ -37,6 +37,13 @@ test('support form renders only in the static export, and the support URL become
   assert.match(form, /netlify-honeypot="company"/);
   assert.match(form, /aria-current="page">Support/);
 });
+
+test('footer links to the source code only when a valid HTTPS source URL is set', async () => {
+  assert.throws(() => siteConfigFromEnv({ORBIT_SOURCE_URL: 'http://github.example/orbit'}), /HTTPS/);
+  const withSource = siteConfigFromEnv({ORBIT_SOURCE_URL: 'https://github.example/orbit'});
+  assert.match((await renderSite('/legal/terms', withSource, {})).body, /MIT License\. <a href="https:\/\/github\.example\/orbit">View the source code/);
+  assert.doesNotMatch((await renderSite('/legal/terms', siteConfigFromEnv({}), {})).body, /View the source code/);
+});
 test('verification page renders only with a valid Turnstile site key', async () => {
   assert.throws(() => siteConfigFromEnv({ORBIT_CAPTCHA_SITE_KEY: 'bad"key'}), /Turnstile/);
   assert.equal(await renderSite('/verify', siteConfigFromEnv({}), {}), null);
