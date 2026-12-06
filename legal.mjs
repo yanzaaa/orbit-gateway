@@ -61,7 +61,7 @@ function page(site, path, title, body) {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Orbit</title>
 <meta name="description" content="Orbit is a Windows AI assistant that can chat, code and work across your desktop and browser.">
 <style>${STYLE}</style></head><body><header><a class="brand" href="/">Orbit</a><nav aria-label="Site">${nav}</nav></header>
-<main>${body}</main><footer>Orbit is operated by ${escapeHtml(site.operatorName)}. Contact: ${contactHtml(site)}.
+<main>${body}</main><footer>${site.operatorName === 'Orbit' ? '' : `Orbit is operated by ${escapeHtml(site.operatorName)}. `}Contact: ${contactHtml(site)}.
 Orbit is built on the open-source OpenCode project and is not affiliated with or endorsed by OpenCode, Anthropic, Amazon, or other model providers.</footer></body></html>`;
 }
 
