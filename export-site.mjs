@@ -12,13 +12,15 @@ if (!configPath || !outDir) {
 const config = JSON.parse(await readFile(configPath, 'utf8'));
 const site = siteConfigFromEnv({
   ORBIT_OPERATOR_NAME: config.operatorName, ORBIT_SUPPORT_EMAIL: config.supportEmail,
-  ORBIT_LEGAL_JURISDICTION: config.jurisdiction, ORBIT_DOWNLOAD_URL: config.downloadUrl
+  ORBIT_LEGAL_JURISDICTION: config.jurisdiction, ORBIT_DOWNLOAD_URL: config.downloadUrl,
+  ORBIT_SUPPORT_URL: config.supportUrl, ORBIT_SUPPORT_FORM: config.supportUrl ? '1' : undefined
 });
 const plans = Array.isArray(config.plans) ? config.plans : [];
 const context = {plans: async () => plans, freeDailyLimit: config.freeDailyLimit ?? 50};
 
 const pages = {'/': 'index.html', '/legal/terms': 'legal/terms/index.html', '/legal/privacy': 'legal/privacy/index.html',
   '/legal/refunds': 'legal/refunds/index.html', '/legal/acceptable-use': 'legal/acceptable-use/index.html',
+  '/support': 'support/index.html', '/support/sent': 'support/sent/index.html',
   '/.well-known/security.txt': '.well-known/security.txt'};
 
 async function write(relative, body) {
@@ -34,7 +36,7 @@ for (const [route, file] of Object.entries(pages)) {
 await write('orbit-mark.svg', orbitMark());
 await write('_redirects', '/legal /legal/terms 301\n');
 await write('_headers', `/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

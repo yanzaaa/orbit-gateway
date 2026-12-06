@@ -20,7 +20,17 @@ export function siteConfigFromEnv(env) {
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('ORBIT_DOWNLOAD_URL must be an HTTPS URL.');
     downloadUrl = url.href;
   }
-  return {operatorName, supportEmail, jurisdiction, downloadUrl};
+  const httpsUrl = (value, name) => {
+    if (!value) return '';
+    let url;
+    try { url = new URL(value); } catch { throw new Error(`${name} must be an HTTPS URL.`); }
+    if (url.protocol !== 'https:' || url.username || url.password) throw new Error(`${name} must be an HTTPS URL.`);
+    return url.href;
+  };
+  const supportUrl = httpsUrl(env.ORBIT_SUPPORT_URL?.trim(), 'ORBIT_SUPPORT_URL');
+  // The support form posts to Netlify Forms, so it is only rendered by the static export.
+  const supportForm = env.ORBIT_SUPPORT_FORM === '1';
+  return {operatorName, supportEmail, supportUrl, supportForm, jurisdiction, downloadUrl};
 }
 
 const STYLE = `
@@ -73,6 +83,13 @@ h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif
 .note{color:var(--muted);font-size:.93rem;max-width:44rem}
 .foot{margin-top:5rem;padding-bottom:2.4rem;font-size:.86rem;color:var(--muted)}.foot>div{border-top:1px solid var(--line);padding-top:1.6rem;display:grid;gap:.6rem}
 .foot nav a{font-size:.86rem}
+.form{display:grid;gap:1.2rem;margin:2rem 0 1.5rem;padding:1.6rem;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+.field{display:grid;gap:.4rem}.field label{font-weight:600;font-size:.95rem}
+.form input,.form select,.form textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:.7rem .85rem;width:100%}
+.form textarea{resize:vertical;min-height:9rem}
+.form input:focus-visible,.form select:focus-visible,.form textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+.form .button{justify-self:start;border:0;cursor:pointer;font:inherit;font-weight:650}
+.hint{font-size:.86rem;color:var(--muted)}.trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 @media (max-width:760px){.hero{grid-template-columns:1fr;padding-top:1.5rem;gap:1rem}.stage{max-width:15rem;order:-1}.abilities{grid-template-columns:1fr}}
 @media print{nav,.foot,.stage{display:none}}`;
 
@@ -96,14 +113,15 @@ export function orbitMark({animated = false, label = ''} = {}) {
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(orbitMark())}`;
 
 function contactHtml(site) {
-  return site.supportEmail
-    ? `<a href="mailto:${escapeHtml(site.supportEmail)}">${escapeHtml(site.supportEmail)}</a>`
-    : 'the support address on your Orbit payment receipt';
+  if (site.supportEmail) return `<a href="mailto:${escapeHtml(site.supportEmail)}">${escapeHtml(site.supportEmail)}</a>`;
+  if (site.supportUrl) return `<a href="${escapeHtml(site.supportUrl)}">the Orbit support form</a>`;
+  return 'the support address on your Orbit payment receipt';
 }
 
 function page(site, path, title, body, {doc = true} = {}) {
-  const nav = NAV.map(([href, label]) =>
-    `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const links = site.supportUrl ? NAV.concat([[site.supportUrl, 'Support']]) : NAV;
+  const nav = links.map(([href, label]) =>
+    `<a href="${escapeHtml(href)}"${href === path || (label === 'Support' && path === '/support') ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Orbit</title>
 <meta name="description" content="Orbit is a Windows AI assistant that can chat, code, and work across your desktop and browser.">
@@ -180,9 +198,9 @@ function privacy(site) {
 <li><strong>Payments:</strong> handled by Stripe. We receive payment status and the last details Stripe shares (such as the card brand and last four digits), never your full card number.</li>
 <li><strong>Technical data:</strong> IP addresses and request metadata are processed by our hosting to deliver the service and prevent abuse.</li></ul>
 <h2>How we use it</h2><p>To provide and secure Orbit, enforce message limits, process payments, respond to support requests, prevent fraud and abuse, and meet legal obligations. We do not sell or rent personal information, share it for cross-context behavioral advertising, or use your content to train AI models.</p>
-<h2>Service providers</h2><p>We share data only with providers that process it on our behalf: Supabase (accounts), Amazon Web Services (hosting and Amazon Bedrock models), Stripe (payments), and, when you choose their models, other AI model providers named in the app. Amazon Bedrock does not store prompts or replies or use them to train models. Other providers handle content under their own policies. We may disclose information if required by law or to protect rights and safety.</p>
+<h2>Service providers</h2><p>We share data only with providers that process it on our behalf: Supabase (accounts), Amazon Web Services (hosting and Amazon Bedrock models), Stripe (payments), Netlify (website hosting and support messages you send us), and, when you choose their models, other AI model providers named in the app. Amazon Bedrock does not store prompts or replies or use them to train models. Other providers handle content under their own policies. We may disclose information if required by law or to protect rights and safety.</p>
 <h2>Retention</h2><p>Account, usage, and billing records are kept while your account exists, and afterwards only as long as needed for tax, accounting, fraud-prevention, or legal reasons. Local data stays on your PC until you delete it or uninstall Orbit.</p>
-<h2>Your choices and rights</h2><p>You can request access to, correction of, or deletion of your personal information, or ask us to close your account, by emailing ${contactHtml(site)}. Depending on where you live (for example California, or the EU and UK), you may have additional rights, including portability and the right to complain to a regulator. We will not discriminate against you for exercising them, and we will verify requests using your account email.</p>
+<h2>Your choices and rights</h2><p>You can request access to, correction of, or deletion of your personal information, or ask us to close your account, by contacting us through ${contactHtml(site)}. Depending on where you live (for example California, or the EU and UK), you may have additional rights, including portability and the right to complain to a regulator. We will not discriminate against you for exercising them, and we will verify requests using your account email.</p>
 <h2>Children</h2><p>Orbit is not directed to children under 13, and we do not knowingly collect their personal information. If you believe a child has created an account, contact us and we will delete it.</p>
 <h2>Security</h2><p>Traffic is encrypted in transit, server secrets are kept out of the app and stored with restricted access, and access to production systems is limited. No system is perfectly secure; tell us promptly if you suspect unauthorized access to your account.</p>
 <h2>International transfers</h2><p>Orbit is operated from the United States, and data is processed there and wherever our providers operate.</p>
@@ -199,7 +217,7 @@ function refunds(site) {
 <li>Once credits from a pack have been used, the pack is non-refundable.</li></ul>
 <h2>Always refunded</h2><ul><li>Duplicate charges, charges made in error, and charges after a confirmed cancellation.</li>
 <li>Paid time lost to an extended outage on our side may be credited or refunded in proportion.</li></ul>
-<h2>How to request</h2><p>Email ${contactHtml(site)} from your account email with the date and amount of the charge. Approved refunds go back to the original payment method through Stripe, usually within 5–10 business days. Contacting us first is the fastest way to resolve a billing problem; accounts with abusive chargebacks may be suspended.</p>`);
+<h2>How to request</h2><p>Contact us through ${contactHtml(site)} using your account email, with the date and amount of the charge. Approved refunds go back to the original payment method through Stripe, usually within 5–10 business days. Contacting us first is the fastest way to resolve a billing problem; accounts with abusive chargebacks may be suspended.</p>`);
 }
 
 function acceptableUse(site) {
@@ -214,7 +232,27 @@ function acceptableUse(site) {
 <li>Infringe intellectual-property or privacy rights, or collect personal data unlawfully.</li>
 <li>Generate content that violates the usage policies of the model providers serving your request.</li>
 <li>Share, resell, or automate access to your account; circumvent message limits; or probe, overload, or reverse-engineer our servers.</li></ul>
-<p>We may block requests, limit, suspend, or close accounts that violate this policy, and report illegal activity to authorities. Report abuse or security issues to ${contactHtml(site)}.</p>`);
+<p>We may block requests, limit, suspend, or close accounts that violate this policy, and report illegal activity to authorities. Report abuse or security issues through ${contactHtml(site)}.</p>`);
+}
+
+function support(site) {
+  return page(site, '/support', 'Support', `<h1>How can we help?</h1>
+<p>Questions about your account, billing, refunds, or a bug: send us a note and we\u2019ll reply by email, usually within one business day. Use the email address on your Orbit account so we can find it.</p>
+<form class="form" name="support" method="POST" action="/support/sent" data-netlify="true" netlify-honeypot="company">
+<input type="hidden" name="form-name" value="support">
+<p class="trap" aria-hidden="true"><label>Leave this empty <input name="company" tabindex="-1" autocomplete="off"></label></p>
+<div class="field"><label for="s-email">Your account email</label><input id="s-email" name="email" type="email" autocomplete="email" maxlength="320" required></div>
+<div class="field"><label for="s-topic">Topic</label><select id="s-topic" name="topic" required>
+<option value="">Choose a topic</option><option>Billing or refund</option><option>Signing in or my account</option><option>Delete my account or data</option><option>Something isn\u2019t working</option><option>Report abuse or a security issue</option><option>Something else</option></select></div>
+<div class="field"><label for="s-message">Message</label><textarea id="s-message" name="message" rows="7" maxlength="5000" required></textarea>
+<span class="hint">For a charge, include its date and amount. Never send your password.</span></div>
+<button class="button" type="submit">Send message</button></form>
+<p class="muted">Messages are handled as described in our <a href="/legal/privacy">Privacy Policy</a>.</p>`);
+}
+
+function supportSent(site) {
+  return page(site, '/support/sent', 'Message sent', `<h1>Message sent</h1>
+<p>Thanks. We\u2019ll reply to the email you gave, usually within one business day.</p><p><a class="textlink" href="/">Back to Orbit \u2192</a></p>`);
 }
 
 function complete(site) {
@@ -223,7 +261,7 @@ function complete(site) {
 }
 
 export const SITE_PATHS = new Set(['/', '/legal', '/legal/terms', '/legal/privacy', '/legal/refunds',
-  '/legal/acceptable-use', '/billing/complete', '/.well-known/security.txt']);
+  '/legal/acceptable-use', '/billing/complete', '/support', '/support/sent', '/.well-known/security.txt']);
 
 // Returns {status, type, body} for a public site path, or null when the path is not a site page.
 export async function renderSite(path, site, context) {
@@ -240,11 +278,14 @@ export async function renderSite(path, site, context) {
     case '/legal/refunds': return html(refunds(site));
     case '/legal/acceptable-use': return html(acceptableUse(site));
     case '/billing/complete': return html(complete(site));
+    case '/support': return site.supportForm ? html(support(site)) : null;
+    case '/support/sent': return site.supportForm ? html(supportSent(site)) : null;
     case '/.well-known/security.txt': {
-      if (!site.supportEmail) return null;
+      const contact = site.supportEmail ? `mailto:${site.supportEmail}` : site.supportUrl;
+      if (!contact) return null;
       const expires = new Date(Date.now() + 180 * 86400000).toISOString();
       return {status: 200, type: 'text/plain; charset=utf-8',
-        body: `Contact: mailto:${site.supportEmail}\nExpires: ${expires}\nPreferred-Languages: en\n`};
+        body: `Contact: ${contact}\nExpires: ${expires}\nPreferred-Languages: en\n`};
     }
   }
   return null;

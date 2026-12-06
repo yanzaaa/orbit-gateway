@@ -23,3 +23,17 @@ test('home page lists live plans and survives a catalog outage', async () => {
   const down = await renderSite('/', site, {plans: async () => { throw new Error('down'); }, freeDailyLimit: 50});
   assert.equal(down.status, 200);
 });
+
+test('support form renders only in the static export, and the support URL becomes the contact', async () => {
+  assert.throws(() => siteConfigFromEnv({ORBIT_SUPPORT_URL: 'http://orbit.example/support'}), /HTTPS/);
+  const gateway = siteConfigFromEnv({ORBIT_SUPPORT_URL: 'https://orbit.example/support'});
+  assert.equal(await renderSite('/support', gateway, {}), null);
+  const refunds = (await renderSite('/legal/refunds', gateway, {})).body;
+  assert.match(refunds, /href="https:\/\/orbit\.example\/support">the Orbit support form/);
+  assert.match((await renderSite('/.well-known/security.txt', gateway, {})).body, /Contact: https:\/\/orbit\.example\/support/);
+  const exported = siteConfigFromEnv({ORBIT_SUPPORT_URL: 'https://orbit.example/support', ORBIT_SUPPORT_FORM: '1'});
+  const form = (await renderSite('/support', exported, {})).body;
+  assert.match(form, /data-netlify="true"/);
+  assert.match(form, /netlify-honeypot="company"/);
+  assert.match(form, /aria-current="page">Support/);
+});
