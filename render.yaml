@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: orbit-gateway
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: orbit-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ORBIT_SUPABASE_URL
+        sync: false
+      - key: ORBIT_MODELS_JSON
+        sync: false
+      - key: ORBIT_BEDROCK_API_KEY
+        sync: false
+      - key: ORBIT_OPENROUTER_KEY
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: ORBIT_USER_DAILY_LIMIT
+        value: "50"
+      - key: ORBIT_PAID_DAILY_LIMIT
+        value: "500"
+      - key: ORBIT_GLOBAL_DAILY_LIMIT
+        value: "2000"
+      - key: ORBIT_MAX_OUTPUT_TOKENS
+        value: "4096"
+      - key: ORBIT_CONCURRENCY
+        value: "8"
