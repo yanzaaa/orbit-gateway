@@ -4,6 +4,15 @@ import {createRemoteJWKSet, jwtVerify} from 'jose';
 import {accountUsage, openUsageDatabase, releaseRequest, reserveRequest} from './entitlements.mjs';
 import {BillingActionError, billingConfigFromEnv, createBilling} from './billing.mjs';
 import {awsCredentialProvider, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
+import {renderSite, siteConfigFromEnv, SITE_PATHS} from './legal.mjs';
+
+const SITE_HEADERS = {
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'public, max-age=300'
+};
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -144,7 +153,11 @@ export function configFromEnv(env) {
       ? userDailyLimit : positiveInt(env.ORBIT_PAID_DAILY_LIMIT, 'ORBIT_PAID_DAILY_LIMIT'),
     globalDailyLimit: positiveInt(env.ORBIT_GLOBAL_DAILY_LIMIT, 'ORBIT_GLOBAL_DAILY_LIMIT'),
     maxOutputTokens: positiveInt(env.ORBIT_MAX_OUTPUT_TOKENS, 'ORBIT_MAX_OUTPUT_TOKENS'),
-    concurrency: positiveInt(env.ORBIT_CONCURRENCY, 'ORBIT_CONCURRENCY'), budgets,
+    concurrency: positiveInt(env.ORBIT_CONCURRENCY, 'ORBIT_CONCURRENCY'),
+    userConcurrency: env.ORBIT_USER_CONCURRENCY === undefined
+      ? 2 : positiveInt(env.ORBIT_USER_CONCURRENCY, 'ORBIT_USER_CONCURRENCY'),
+    budgets,
+    site: siteConfigFromEnv(env),
     billing, plans: billing?.plans || []
   };
 }
@@ -207,6 +220,8 @@ export function createGateway(config, options = {}) {
   const billing = config.billing ? createBilling(db, config.issuer, config.billing, options.stripe) : null;
   const jwks = createRemoteJWKSet(config.jwks, {timeoutDuration: 5000});
   let active = 0;
+  const activeBySubject = new Map();
+  const site = config.site || siteConfigFromEnv({});
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
@@ -214,14 +229,14 @@ export function createGateway(config, options = {}) {
       res.writeHead(200, {'content-type': 'application/json'}).end('{"ok":true}');
       return;
     }
-    if (req.method === 'GET' && req.url?.split('?')[0] === '/billing/complete') {
-      res.writeHead(200, {'content-type': 'text/html; charset=utf-8',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'"});
-      res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-        '<title>Orbit billing</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;' +
-        'padding:0 1.5rem;color:#1d1d1f}h1{font-size:1.4rem}</style><h1>You\u2019re all set</h1>' +
-        '<p>Return to Orbit. Your plan updates within a minute; open <strong>Settings \u2192 Orbit account</strong> ' +
-        'and choose <strong>Refresh plan &amp; usage</strong> if it has not changed yet.</p><p>You can close this tab.</p>');
+    const sitePath = req.url?.split('?')[0];
+    if ((req.method === 'GET' || req.method === 'HEAD') && SITE_PATHS.has(sitePath)) {
+      const result = await renderSite(sitePath, site, {
+        plans: billing ? () => billing.plans() : null, freeDailyLimit: config.userDailyLimit
+      });
+      if (!result) { sendJson(res, 404, 'Not found.'); return; }
+      res.writeHead(result.status, {...SITE_HEADERS, 'content-type': result.type});
+      res.end(req.method === 'HEAD' ? undefined : result.body);
       return;
     }
     if (req.method === 'GET' && req.url === '/v1/plans') {
@@ -330,9 +345,15 @@ export function createGateway(config, options = {}) {
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
       sendJson(res, 404, 'Not found.'); return;
     }
+    const userActive = activeBySubject.get(subject) || 0;
+    if (userActive >= config.userConcurrency) {
+      sendJson(res, 429, 'Too many requests at once. Wait for a reply to finish.'); return;
+    }
     if (active >= config.concurrency) { sendJson(res, 429, 'Gateway is busy.'); return; }
     active++;
+    activeBySubject.set(subject, userActive + 1);
     let reservation = null;
+    let clientGone = false;
     try {
       const body = await bodyJson(req);
       const model = typeof body?.model === 'string' ? config.models.get(body.model) : undefined;
@@ -365,7 +386,10 @@ export function createGateway(config, options = {}) {
       }
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 120000);
-      res.once('close', () => controller.abort());
+      res.once('close', () => {
+        if (!res.writableEnded) clientGone = true;
+        controller.abort();
+      });
       try {
         const payload = JSON.stringify(body);
         const headers = model.aws
@@ -402,11 +426,16 @@ export function createGateway(config, options = {}) {
         res.end();
       } finally { clearTimeout(timeout); }
     } catch (error) {
-      if (reservation && !res.headersSent) {
+      // A client that hangs up has already cost upstream tokens, so only gateway or provider failures are refunded.
+      if (reservation && !res.headersSent && !clientGone) {
         try { releaseRequest(db, {...reservation, microusd: 0}); } catch { console.error('Reservation release failed.'); }
       }
       sendJson(res, error.status || 502, error.status ? error.message : 'Gateway request failed.');
-    } finally { active--; }
+    } finally {
+      active--;
+      const remaining = (activeBySubject.get(subject) || 1) - 1;
+      if (remaining > 0) activeBySubject.set(subject, remaining); else activeBySubject.delete(subject);
+    }
   });
   server.requestTimeout = 30000;
   server.headersTimeout = 15000;

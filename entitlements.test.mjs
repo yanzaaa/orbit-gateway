@@ -8,10 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {accountId, accountUsage, grantCredits, openUsageDatabase, releaseRequest, reserve, reserveRequest,
   setPaidEntitlement} from './entitlements.mjs';
 
-test('paid grants expire and never reset usage or bypass the global limit', () => {
+test('paid grants expire, never reset usage, and stay outside the free global pool', () => {
   const db = openUsageDatabase(':memory:');
   const config = {
-    issuer: 'https://identity.example/', userDailyLimit: 1, paidDailyLimit: 3, globalDailyLimit: 3
+    issuer: 'https://identity.example/', userDailyLimit: 1, paidDailyLimit: 3, globalDailyLimit: 2
   };
   const date = new Date(Date.now() + 86400000);
   const now = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12);
@@ -27,7 +27,11 @@ test('paid grants expire and never reset usage or bypass the global limit', () =
 
     assert.equal(reserve(db, 'alice', config, now), true);
     assert.equal(reserve(db, 'alice', config, now), true);
-    assert.equal(reserve(db, 'bob', config, now), false);
+    assert.equal(reserve(db, 'alice', config, now), false);
+    assert.equal(reserve(db, 'bob', config, now), true);
+    assert.equal(reserve(db, 'carol', config, now), false);
+    setPaidEntitlement(db, config.issuer, 'dave', expiresAt);
+    assert.equal(reserve(db, 'dave', config, now), true);
     assert.equal(accountUsage(db, config, 'alice', expiresAt * 1000).tier, 'free');
     assert.equal(reserve(db, 'alice', config, expiresAt * 1000), false);
     setPaidEntitlement(db, config.issuer, 'alice', null);

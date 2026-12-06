@@ -130,7 +130,9 @@ export function reserveRequest(db, subject, config, now = Date.now(), requiresPa
       if (state.credits < 1) { db.exec('ROLLBACK'); return null; }
       usedCredit = true;
     }
-    if (globalCount >= config.globalDailyLimit) { db.exec('ROLLBACK'); return null; }
+    // The global limit is a pool for free accounts, so sign-up abuse cannot lock out paying customers.
+    const free = !state.paidAccess;
+    if (free && globalCount >= config.globalDailyLimit) { db.exec('ROLLBACK'); return null; }
     let reserved = 0;
     if (config.budgets) {
       if (!Number.isSafeInteger(costMicrousd) || costMicrousd < 1) {
@@ -154,9 +156,9 @@ export function reserveRequest(db, subject, config, now = Date.now(), requiresPa
     const update = db.prepare('INSERT INTO usage (day, account, requests) VALUES (?, ?, 1) ' +
       'ON CONFLICT(day, account) DO UPDATE SET requests = requests + 1');
     update.run(day, account);
-    update.run(day, '*');
+    if (free) update.run(day, '*');
     db.exec('COMMIT');
-    return {day, account, usedCredit, microusd: reserved};
+    return {day, account, usedCredit, free, microusd: reserved};
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
@@ -170,12 +172,12 @@ export function reserve(...args) {
 // Returns a reservation when the upstream model could not serve the request.
 export function releaseRequest(db, reservation) {
   if (!reservation) return;
-  const {day, account, usedCredit, microusd} = reservation;
+  const {day, account, usedCredit, free = true, microusd} = reservation;
   db.exec('BEGIN IMMEDIATE');
   try {
     const usage = db.prepare('UPDATE usage SET requests = MAX(requests - 1, 0) WHERE day = ? AND account = ?');
     usage.run(day, account);
-    usage.run(day, '*');
+    if (free) usage.run(day, '*');
     if (microusd) {
       const spending = db.prepare('UPDATE spending_reservations SET microusd = MAX(microusd - ?, 0) WHERE day = ? AND account = ?');
       spending.run(microusd, day, account);

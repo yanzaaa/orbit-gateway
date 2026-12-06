@@ -82,7 +82,15 @@ test('budget reservations reject multimodal requests and stop forwarding at the 
     assert.equal(complete.status, 200);
     assert.match(complete.headers.get('content-type'), /text\/html/);
     assert.match(complete.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.match(complete.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.match(await complete.text(), /Return to Orbit/);
+    for (const [route, text] of [['/', /Orbit/], ['/legal/terms', /Terms of Service/],
+      ['/legal/privacy', /Privacy/], ['/legal/refunds', /Refund/], ['/legal/acceptable-use', /Acceptable Use/]]) {
+      const pageResponse = await fetch(`${origin}${route}`);
+      assert.equal(pageResponse.status, 200, route);
+      assert.match(await pageResponse.text(), text, route);
+    }
+    assert.equal((await fetch(`${origin}/.well-known/security.txt`)).status, 404);
     const headers = {authorization: `Bearer ${token}`, 'content-type': 'application/json'};
     const send = (messages, requestHeaders = headers) => fetch(`${origin}/v1/chat/completions`, {
       method: 'POST', headers: requestHeaders, body: JSON.stringify({model: 'model', messages})
@@ -110,6 +118,68 @@ test('budget reservations reject multimodal requests and stop forwarding at the 
   } finally {
     if (gateway?.listening) await close(gateway);
     if (upstream.listening) await close(upstream);
+    if (jwks.listening) await close(jwks);
+  }
+});
+
+test('limits parallel requests per account and keeps the charge when a client hangs up', async () => {
+  const {publicKey, privateKey} = await generateKeyPair('RS256');
+  const key = {...await exportJWK(publicKey), kid: 'test-key', alg: 'RS256', use: 'sig'};
+  const jwks = http.createServer((req, res) =>
+    res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({keys: [key]})));
+  const pending = [];
+  let arrived;
+  const upstream = http.createServer((req, res) => {
+    req.resume();
+    pending.push(res);
+    arrived?.();
+  });
+  const nextArrival = () => new Promise(resolve => { arrived = resolve; });
+  let gateway;
+  try {
+    const jwksUrl = await listen(jwks);
+    const upstreamUrl = await listen(upstream);
+    const config = configFromEnv({
+      ORBIT_ISSUER: 'https://identity.example/', ORBIT_AUDIENCE: 'orbit',
+      ORBIT_JWKS_URL: `${jwksUrl}/keys`, ORBIT_DB_PATH: ':memory:',
+      ORBIT_UPSTREAM_URL: `${upstreamUrl}/v1`, ORBIT_UPSTREAM_KEY: 'synthetic', ORBIT_MODEL: 'model',
+      ORBIT_USER_DAILY_LIMIT: '5', ORBIT_GLOBAL_DAILY_LIMIT: '10', ORBIT_MAX_OUTPUT_TOKENS: '64',
+      ORBIT_CONCURRENCY: '4', ORBIT_USER_CONCURRENCY: '1'
+    });
+    const sign = subject => new SignJWT({}).setProtectedHeader({alg: 'RS256', kid: 'test-key'})
+      .setIssuer(config.issuer).setAudience(config.audience).setSubject(subject).setExpirationTime('5m')
+      .sign(privateKey);
+    const alice = {authorization: `Bearer ${await sign('alice')}`, 'content-type': 'application/json'};
+    const bob = {authorization: `Bearer ${await sign('bob')}`, 'content-type': 'application/json'};
+    gateway = createGateway(config);
+    const origin = await listen(gateway);
+    const body = JSON.stringify({model: 'model', messages: [{role: 'user', content: 'hi'}]});
+    const controller = new AbortController();
+    const arrival = nextArrival();
+    const first = fetch(`${origin}/v1/chat/completions`, {method: 'POST', headers: alice, body,
+      signal: controller.signal}).catch(() => null);
+    await arrival;
+    assert.equal((await fetch(`${origin}/v1/chat/completions`, {method: 'POST', headers: alice, body})).status, 429);
+    const bobArrival = nextArrival();
+    const bobRequest = fetch(`${origin}/v1/chat/completions`, {method: 'POST', headers: bob, body});
+    await bobArrival;
+    pending[1].writeHead(200, {'content-type': 'application/json'}).end('{}');
+    assert.equal((await bobRequest).status, 200);
+    const upstreamClosed = new Promise(resolve => pending[0].once('close', resolve));
+    controller.abort();
+    await first;
+    await upstreamClosed;
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal((await (await fetch(`${origin}/v1/account`, {headers: alice})).json()).used, 1);
+    const again = nextArrival();
+    const retry = fetch(`${origin}/v1/chat/completions`, {method: 'POST', headers: alice, body});
+    await again;
+    pending.at(-1).writeHead(200, {'content-type': 'application/json'}).end('{}');
+    assert.equal((await retry).status, 200);
+  } finally {
+    for (const res of pending) res.destroy();
+    if (gateway?.listening) await close(gateway);
+    if (upstream.listening) { upstream.closeAllConnections(); await close(upstream); }
     if (jwks.listening) await close(jwks);
   }
 });
