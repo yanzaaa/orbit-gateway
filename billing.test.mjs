@@ -141,3 +141,120 @@ test('test-mode billing verifies webhooks and reconciles authoritative subscript
     await rm(root, {recursive: true, force: true});
   }
 });
+
+test('plans support monthly subscriptions, one-time credit packs, and a public catalog', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'orbit-plans-test-'));
+  const {publicKey, privateKey} = await generateKeyPair('RS256');
+  const key = {...await exportJWK(publicKey), kid: 'test-key', alg: 'RS256', use: 'sig'};
+  const jwks = http.createServer((req, res) => {
+    res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({keys: [key]}));
+  });
+  const webhooks = new Stripe('sk_test_example').webhooks;
+  const secret = 'whsec_synthetic';
+  const sessions = new Map();
+  const expired = [];
+  let created = 0;
+  let priceCalls = 0;
+  const prices = {
+    price_pro: {id: 'price_pro', livemode: false, active: true, unit_amount: 1500, currency: 'usd',
+      recurring: {interval: 'month', interval_count: 1}},
+    price_max: {id: 'price_max', livemode: false, active: true, unit_amount: 4000, currency: 'usd',
+      recurring: {interval: 'month', interval_count: 1}},
+    price_pack: {id: 'price_pack', livemode: false, active: true, unit_amount: 2500, currency: 'usd', recurring: null}
+  };
+  const stripe = {
+    webhooks,
+    customers: {create: async () => ({id: 'cus_1', livemode: false})},
+    prices: {retrieve: async id => { priceCalls++; return structuredClone(prices[id]); }},
+    checkout: {sessions: {
+      create: async params => {
+        created++;
+        const session = {id: `cs_${created}`, customer: params.customer, livemode: false, mode: params.mode,
+          status: 'open', payment_status: 'unpaid', metadata: params.metadata,
+          expires_at: Math.floor(Date.now() / 1000) + 1800, url: `https://checkout.stripe.com/${created}`};
+        sessions.set(session.id, session);
+        return structuredClone(session);
+      },
+      retrieve: async id => structuredClone(sessions.get(id)),
+      expire: async id => { expired.push(id); sessions.get(id).status = 'expired'; return sessions.get(id); }
+    }},
+    billingPortal: {sessions: {create: async () => ({url: 'https://billing.stripe.com/test'})}},
+    subscriptions: {retrieve: async () => ({id: 'sub_9', customer: 'cus_1', livemode: false, status: 'active',
+      collection_method: 'charge_automatically', pause_collection: null,
+      items: {has_more: false, data: [{price: {id: 'price_max'}, current_period_end: Math.floor(Date.now() / 1000) + 3600}]}})}
+  };
+  const plans = [
+    {id: 'pro', name: 'Pro', mode: 'subscription', price: 'price_pro', dailyLimit: 200},
+    {id: 'max', name: 'Max', mode: 'subscription', price: 'price_max', dailyLimit: 1000},
+    {id: 'pack', name: 'Credit pack', mode: 'payment', price: 'price_pack', credits: 3}
+  ];
+  let gateway;
+  try {
+    const jwksUrl = await listen(jwks);
+    const env = {
+      ORBIT_ISSUER: 'https://identity.example/', ORBIT_AUDIENCE: 'orbit',
+      ORBIT_JWKS_URL: `${jwksUrl}/keys`, ORBIT_DB_PATH: path.join(root, 'usage.sqlite'),
+      ORBIT_USER_DAILY_LIMIT: '1', ORBIT_GLOBAL_DAILY_LIMIT: '100',
+      ORBIT_MAX_OUTPUT_TOKENS: '64', ORBIT_CONCURRENCY: '2', ORBIT_MODEL: 'model',
+      ORBIT_UPSTREAM_URL: 'http://127.0.0.1:1/v1', ORBIT_UPSTREAM_KEY: 'synthetic',
+      ORBIT_STRIPE_SECRET_KEY: 'sk_test_example', ORBIT_STRIPE_WEBHOOK_SECRET: secret,
+      ORBIT_PLANS_JSON: JSON.stringify(plans), ORBIT_BILLING_RETURN_URL: 'https://example.test/account'
+    };
+    assert.equal(configFromEnv({...env, ORBIT_STRIPE_SECRET_KEY: 'sk_live_abc'}).billing.live, true);
+    assert.throws(() => configFromEnv({...env, ORBIT_PLANS_JSON: JSON.stringify([{...plans[2], credits: 0}])}),
+      /dailyLimit|credits/);
+    assert.throws(() => configFromEnv({...env, ORBIT_PLANS_JSON: JSON.stringify([plans[0], plans[0]])}), /unique/);
+    const config = configFromEnv(env);
+    gateway = createGateway(config, {stripe});
+    const origin = await listen(gateway);
+    const catalog = await (await fetch(`${origin}/v1/plans`)).json();
+    assert.deepEqual(catalog.free, {dailyLimit: 1});
+    assert.deepEqual(catalog.plans.map(plan => [plan.id, plan.amount, plan.interval]),
+      [['pro', 1500, 'month'], ['max', 4000, 'month'], ['pack', 2500, null]]);
+    await fetch(`${origin}/v1/plans`);
+    assert.equal(priceCalls, 3);
+    const token = await new SignJWT({}).setProtectedHeader({alg: 'RS256', kid: 'test-key'})
+      .setIssuer(config.issuer).setAudience(config.audience).setSubject('alice').setExpirationTime('5m')
+      .sign(privateKey);
+    const headers = {authorization: `Bearer ${token}`, 'content-type': 'application/json'};
+    const checkout = plan => fetch(`${origin}/v1/billing/checkout`, {method: 'POST', headers,
+      body: JSON.stringify({plan})});
+    const account = async () => (await fetch(`${origin}/v1/account`, {headers})).json();
+    assert.equal((await checkout('nope')).status, 400);
+    assert.equal((await checkout('pro')).status, 200);
+    assert.equal((await checkout('pack')).status, 200);
+    assert.deepEqual(expired, ['cs_1']);
+    const pack = sessions.get('cs_2');
+    assert.equal(pack.mode, 'payment');
+    assert.deepEqual(pack.metadata.orbit_plan, 'pack');
+    pack.status = 'complete';
+    pack.payment_status = 'paid';
+    const event = {id: 'evt_1', livemode: false, type: 'checkout.session.completed',
+      data: {object: {id: 'cs_2', mode: 'payment'}}};
+    const body = JSON.stringify(event);
+    const sig = webhooks.generateTestHeaderString({payload: body, secret});
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await fetch(`${origin}/v1/billing/webhook`, {method: 'POST',
+        headers: {'stripe-signature': sig}, body})).status, 200);
+    }
+    let status = await account();
+    assert.equal(status.credits, 3);
+    assert.equal(status.tier, 'paid');
+    assert.equal((await fetch(`${origin}/v1/billing/reconcile`, {method: 'POST', headers})).status, 200);
+    assert.equal((await account()).credits, 3);
+    assert.equal((await checkout('max')).status, 200);
+    const max = sessions.get('cs_3');
+    max.status = 'complete';
+    max.payment_status = 'paid';
+    max.subscription = 'sub_9';
+    const refreshed = await (await fetch(`${origin}/v1/billing/reconcile`, {method: 'POST', headers})).json();
+    assert.deepEqual(refreshed.plan, {id: 'max', name: 'Max'});
+    assert.equal(refreshed.limit, 1000);
+    assert.equal((await checkout('pro')).status, 409);
+    assert.equal((await checkout('pack')).status, 200);
+  } finally {
+    if (gateway?.listening) await close(gateway);
+    if (jwks.listening) await close(jwks);
+    await rm(root, {recursive: true, force: true});
+  }
+});

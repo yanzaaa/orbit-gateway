@@ -22,6 +22,11 @@ ORBIT_PAID_DAILY_LIMIT=500
 ORBIT_GLOBAL_DAILY_LIMIT=2000
 ORBIT_MAX_OUTPUT_TOKENS=4096
 ORBIT_CONCURRENCY=8
+# Stripe billing (fill in /opt/orbit/gateway.env, then run /opt/orbit/update.sh):
+# ORBIT_STRIPE_SECRET_KEY=
+# ORBIT_STRIPE_WEBHOOK_SECRET=
+# ORBIT_BILLING_RETURN_URL=
+# ORBIT_PLANS_JSON=
 EOF
 chmod 600 /opt/orbit/gateway.env
 

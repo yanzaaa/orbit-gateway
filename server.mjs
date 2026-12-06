@@ -1,7 +1,7 @@
 import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {createRemoteJWKSet, jwtVerify} from 'jose';
-import {accountUsage, openUsageDatabase, reserve} from './entitlements.mjs';
+import {accountUsage, openUsageDatabase, releaseRequest, reserveRequest} from './entitlements.mjs';
 import {BillingActionError, billingConfigFromEnv, createBilling} from './billing.mjs';
 import {awsCredentialProvider, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
 
@@ -69,7 +69,7 @@ export function configFromEnv(env) {
     try { definitions = JSON.parse(env.ORBIT_MODELS_JSON); }
     catch { throw new Error('ORBIT_MODELS_JSON must be valid JSON.'); }
     if (!Array.isArray(definitions) || !definitions.length || definitions.length > 100) {
-      throw new Error('ORBIT_MODELS_JSON must contain 1–100 models.');
+      throw new Error('ORBIT_MODELS_JSON must contain 1â€“100 models.');
     }
   } else {
     for (const name of ['ORBIT_UPSTREAM_URL', 'ORBIT_UPSTREAM_KEY', 'ORBIT_MODEL']) {
@@ -135,6 +135,7 @@ export function configFromEnv(env) {
       key, aws, paidOnly: definition.paidOnly === true, reservationMicrousd: definition.reservationMicrousd});
   }
   const userDailyLimit = positiveInt(env.ORBIT_USER_DAILY_LIMIT, 'ORBIT_USER_DAILY_LIMIT');
+  const billing = billingConfigFromEnv(env);
   return {
     issuer, jwks, audience, models, dbPath: env.ORBIT_DB_PATH,
     supabase: Boolean(env.ORBIT_SUPABASE_URL),
@@ -144,7 +145,7 @@ export function configFromEnv(env) {
     globalDailyLimit: positiveInt(env.ORBIT_GLOBAL_DAILY_LIMIT, 'ORBIT_GLOBAL_DAILY_LIMIT'),
     maxOutputTokens: positiveInt(env.ORBIT_MAX_OUTPUT_TOKENS, 'ORBIT_MAX_OUTPUT_TOKENS'),
     concurrency: positiveInt(env.ORBIT_CONCURRENCY, 'ORBIT_CONCURRENCY'), budgets,
-    billing: billingConfigFromEnv(env)
+    billing, plans: billing?.plans || []
   };
 }
 
@@ -213,6 +214,18 @@ export function createGateway(config, options = {}) {
       res.writeHead(200, {'content-type': 'application/json'}).end('{"ok":true}');
       return;
     }
+    if (req.method === 'GET' && req.url === '/v1/plans') {
+      try {
+        const plans = billing ? await billing.plans() : [];
+        res.writeHead(200, {'content-type': 'application/json'});
+        res.end(JSON.stringify({billing: Boolean(billing), live: Boolean(config.billing?.live),
+          free: {dailyLimit: config.userDailyLimit}, plans}));
+      } catch {
+        console.error('Plan catalog could not be loaded.');
+        sendJson(res, 502, 'Plans are temporarily unavailable.');
+      }
+      return;
+    }
     if (req.method === 'POST' && req.url === '/v1/billing/webhook' && billing) {
       let raw;
       try { raw = await bodyBuffer(req); }
@@ -244,10 +257,23 @@ export function createGateway(config, options = {}) {
     if (req.method === 'POST' && billing &&
         (req.url === '/v1/billing/checkout' || req.url === '/v1/billing/portal')) {
       try {
-        const url = req.url.endsWith('/checkout') ? await billing.checkout(subject) : await billing.portal(subject);
+        let plan;
+        if (req.url.endsWith('/checkout')) {
+          const raw = await bodyBuffer(req);
+          if (raw.length) {
+            let input;
+            try { input = JSON.parse(raw.toString('utf8')); } catch { input = null; }
+            if (!input || typeof input !== 'object' || Array.isArray(input) ||
+                (input.plan !== undefined && typeof input.plan !== 'string')) {
+              throw new BillingActionError('Checkout body must be {"plan": "<id>"}.', 400);
+            }
+            plan = input.plan;
+          }
+        }
+        const url = req.url.endsWith('/checkout') ? await billing.checkout(subject, plan) : await billing.portal(subject);
         res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({url}));
       } catch (error) {
-        if (error instanceof BillingActionError) {
+        if (error instanceof BillingActionError || error.status === 413) {
           sendJson(res, error.status, error.message);
           return;
         }
@@ -296,6 +322,7 @@ export function createGateway(config, options = {}) {
     }
     if (active >= config.concurrency) { sendJson(res, 429, 'Gateway is busy.'); return; }
     active++;
+    let reservation = null;
     try {
       const body = await bodyJson(req);
       const model = typeof body?.model === 'string' ? config.models.get(body.model) : undefined;
@@ -322,8 +349,9 @@ export function createGateway(config, options = {}) {
       delete body.max_completion_tokens;
       body.max_tokens = output;
       body.model = model.model;
-      if (!reserve(db, subject, config, Date.now(), model.paidOnly, model.reservationMicrousd)) {
-        sendJson(res, 429, 'Daily request or reservation limit reached, or entitlement changed.'); return;
+      reservation = reserveRequest(db, subject, config, Date.now(), model.paidOnly, model.reservationMicrousd);
+      if (!reservation) {
+        sendJson(res, 429, 'Daily limit reached. Upgrade or add credits to keep going.'); return;
       }
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 120000);
@@ -340,6 +368,9 @@ export function createGateway(config, options = {}) {
         });
         if (!upstream.ok || !upstream.body) {
           await upstream.body?.cancel();
+          // Give back the request and credit on provider-side failures; keep the spend reservation as a guard.
+          if (upstream.status >= 500 || upstream.status === 429) releaseRequest(db, {...reservation, microusd: 0});
+          reservation = null;
           sendJson(res, 502, 'The model service could not complete the request.');
           return;
         }
@@ -361,6 +392,9 @@ export function createGateway(config, options = {}) {
         res.end();
       } finally { clearTimeout(timeout); }
     } catch (error) {
+      if (reservation && !res.headersSent) {
+        try { releaseRequest(db, {...reservation, microusd: 0}); } catch { console.error('Reservation release failed.'); }
+      }
       sendJson(res, error.status || 502, error.status ? error.message : 'Gateway request failed.');
     } finally { active--; }
   });

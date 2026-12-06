@@ -97,6 +97,9 @@ test('budget reservations reject multimodal requests and stop forwarding at the 
     const bobHeaders = {...headers, authorization: `Bearer ${bobToken}`};
     upstreamFailure = true;
     assert.equal((await send([{role: 'user', content: 'hello'}], bobHeaders)).status, 502);
+    const bob = await (await fetch(`${origin}/v1/account`, {headers: bobHeaders})).json();
+    assert.equal(bob.used, 0);
+    assert.equal(bob.reservedMicrousd, 60);
     assert.equal((await send([{role: 'user', content: 'hello'}], bobHeaders)).status, 429);
     assert.equal(upstreamCount, 2);
   } finally {
