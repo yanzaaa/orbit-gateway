@@ -7,7 +7,7 @@ import {awsCredentialProvider, regionFromBedrockUrl, signRequest} from './sigv4.
 import {renderSite, siteConfigFromEnv, SITE_PATHS} from './legal.mjs';
 
 const SITE_HEADERS = {
-  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; " +
     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'x-frame-options': 'DENY',
   'referrer-policy': 'no-referrer',

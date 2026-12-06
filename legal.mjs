@@ -24,29 +24,76 @@ export function siteConfigFromEnv(env) {
 }
 
 const STYLE = `
-:root{color-scheme:light dark;--bg:#fbfaf8;--fg:#1c1b19;--muted:#5f5b55;--line:#e6e2dc;--card:#fff;--accent:#c2551f}
-@media (prefers-color-scheme:dark){:root{--bg:#161513;--fg:#ecebe8;--muted:#a29d95;--line:#2e2c28;--card:#1e1d1a;--accent:#f08a4b}}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 ui-sans-serif,system-ui,"Segoe UI",sans-serif}
-a{color:var(--accent);text-underline-offset:2px}a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
-header,main,footer{max-width:46rem;margin:0 auto;padding:0 1.5rem}
-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-top:1.5rem;padding-bottom:1.5rem;flex-wrap:wrap}
-.brand{font-weight:650;letter-spacing:-.01em;color:var(--fg);text-decoration:none;font-size:1.1rem}
-nav{display:flex;gap:1.1rem;flex-wrap:wrap;font-size:.92rem}nav a{color:var(--muted);text-decoration:none}nav a:hover,nav a[aria-current]{color:var(--fg)}
-main{padding-bottom:4rem}h1{font-size:clamp(1.8rem,4vw,2.4rem);line-height:1.15;letter-spacing:-.02em;margin:1.5rem 0 .5rem}
-h2{font-size:1.15rem;margin:2.2rem 0 .4rem}p,li{color:var(--fg)}.muted{color:var(--muted)}ul{padding-left:1.2rem}li{margin:.25rem 0}
-.lede{font-size:1.15rem;color:var(--muted);max-width:36rem}
-.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:1rem;margin:1.5rem 0}
-.plan{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.2rem}
-.plan h3{margin:0;font-size:1rem}.price{font-size:1.6rem;font-weight:650;margin:.3rem 0}.price small{font-size:.9rem;font-weight:400;color:var(--muted)}
-.plan p{margin:.3rem 0 0;color:var(--muted);font-size:.93rem}
-.button{display:inline-block;background:var(--fg);color:var(--bg);padding:.7rem 1.2rem;border-radius:999px;text-decoration:none;font-weight:600;margin-top:1rem}
-footer{border-top:1px solid var(--line);padding-top:1.2rem;padding-bottom:2rem;font-size:.85rem;color:var(--muted)}
-footer a{color:var(--muted)}
-@media print{nav,footer{display:none}}`;
+:root{color-scheme:light dark;--bg:#f6f8f9;--bg-deep:#eaf1f2;--fg:#15212a;--soft:#33434d;--muted:#55666f;--line:#d9e2e6;
+--card:#fff;--accent:#0f7a63;--accent-strong:#0a5f4d;--accent-ink:#fff;--glow:rgb(15 122 99 / 14%);--shadow:0 18px 40px -24px rgb(16 40 48 / 35%)}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1218;--bg-deep:#070c10;--fg:#e8f0f2;--soft:#c3d2d7;--muted:#97aab3;--line:#22323b;
+--card:#111c23;--accent:#8fe0c8;--accent-strong:#b6efdc;--accent-ink:#0b1c17;--glow:rgb(143 224 200 / 12%);--shadow:0 22px 48px -26px rgb(0 0 0 / 80%)}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 "Segoe UI Variable Text","Segoe UI",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent-strong)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.wrap{max-width:68rem;margin:0 auto;padding:0 1.5rem}
+.top{display:flex;align-items:center;justify-content:space-between;gap:1rem 2rem;padding-top:1.4rem;padding-bottom:1.4rem;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:.6rem;font:650 1.15rem/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.01em;color:var(--fg);text-decoration:none}
+.brand svg{width:30px;height:30px}
+nav{display:flex;gap:.25rem 1.25rem;flex-wrap:wrap;font-size:.92rem}nav a{color:var(--muted);text-decoration:none;padding:.25rem 0}
+nav a:hover,nav a[aria-current]{color:var(--fg)}nav a[aria-current]{box-shadow:inset 0 -2px var(--accent)}
+h1,h2,h3{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;text-wrap:balance}
+.doc{padding-bottom:5rem}.doc>*{max-width:44rem}
+.doc h1{font-size:clamp(2rem,4.5vw,2.75rem);line-height:1.1;letter-spacing:-.025em;margin:2.5rem 0 .4rem}
+.doc h2{font-size:1.15rem;letter-spacing:-.005em;margin:2.6rem 0 .4rem}.doc p,.doc li{color:var(--soft)}
+.doc ul{padding-left:1.2rem}.doc li{margin:.3rem 0}.doc strong{color:var(--fg)}
+.muted{color:var(--muted)}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:center;gap:2rem;padding-top:3.5rem;padding-bottom:4.5rem}
+.hero h1{font-size:clamp(2.6rem,6.2vw,4.6rem);line-height:1.02;letter-spacing:-.035em;margin:0 0 1.2rem;font-weight:700}
+.lede{font-size:clamp(1.08rem,1.6vw,1.25rem);color:var(--soft);max-width:34rem;margin:0}
+.ctas{display:flex;align-items:center;gap:1rem 1.4rem;flex-wrap:wrap;margin-top:2rem}
+.button{display:inline-flex;align-items:center;gap:.5rem;background:var(--accent);color:var(--accent-ink);padding:.85rem 1.4rem;border-radius:999px;text-decoration:none;font-weight:650;box-shadow:0 10px 24px -12px var(--accent);transition:transform .2s cubic-bezier(.2,.8,.2,1),background .2s}
+.button:hover{color:var(--accent-ink);background:var(--accent-strong);transform:translateY(-1px)}
+.textlink{font-weight:600;text-decoration:none}.textlink:hover{text-decoration:underline}
+.fine{margin-top:1.1rem;font-size:.88rem;color:var(--muted)}
+.stage{position:relative;aspect-ratio:1;max-width:26rem;justify-self:center;width:100%}
+.stage::before{content:"";position:absolute;inset:12%;border-radius:50%;background:radial-gradient(circle,var(--glow),transparent 68%)}
+.stage svg{position:relative;width:100%;height:100%;overflow:visible}
+.moon-live{display:none}
+@media (prefers-reduced-motion:no-preference){.moon-live{display:inline}.moon-still{display:none}}
+.section{padding-top:4.5rem;padding-bottom:1rem;border-top:1px solid var(--line)}
+.section>h2{font-size:clamp(1.7rem,3.2vw,2.3rem);letter-spacing:-.025em;line-height:1.1;margin:0 0 .6rem;max-width:30rem}
+.section>p{color:var(--soft);max-width:38rem;margin:0}
+.abilities{list-style:none;padding:0;margin:2.2rem 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 3rem}
+.abilities li{padding:1.4rem 0;border-top:1px solid var(--line)}
+.abilities h3{margin:0 0 .35rem;font-size:1.12rem;letter-spacing:-.01em}.abilities p{margin:0;color:var(--soft)}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(13.5rem,1fr));gap:1rem;margin:2.2rem 0 1.2rem}
+.plan{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.5rem;box-shadow:var(--shadow);display:flex;flex-direction:column}
+.plan.featured{border-color:var(--accent)}
+.plan h3{margin:0;font-size:1rem;color:var(--soft);font-weight:600}
+.price{font:700 2.2rem/1.1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;margin:.5rem 0 .4rem;font-variant-numeric:tabular-nums}
+.price small{font-size:.95rem;font-weight:500;color:var(--muted);letter-spacing:0}
+.plan p{margin:0;color:var(--soft);font-size:.95rem}
+.note{color:var(--muted);font-size:.93rem;max-width:44rem}
+.foot{margin-top:5rem;padding-bottom:2.4rem;font-size:.86rem;color:var(--muted)}.foot>div{border-top:1px solid var(--line);padding-top:1.6rem;display:grid;gap:.6rem}
+.foot nav a{font-size:.86rem}
+@media (max-width:760px){.hero{grid-template-columns:1fr;padding-top:1.5rem;gap:1rem}.stage{max-width:15rem;order:-1}.abilities{grid-template-columns:1fr}}
+@media print{nav,.foot,.stage{display:none}}`;
 
 const NAV = [['/', 'Home'], ['/legal/terms', 'Terms'], ['/legal/privacy', 'Privacy'],
   ['/legal/refunds', 'Refunds'], ['/legal/acceptable-use', 'Acceptable use']];
+
+// The Orbit mark: a pearl planet inside a tilted teal ring with one moon. `animated` adds the orbiting moon.
+export function orbitMark({animated = false, label = ''} = {}) {
+  const ring = 'M5 32a27 13.5 0 1 0 54 0a27 13.5 0 1 0-54 0';
+  const moon = animated
+    ? `<circle class="moon-still" cx="59" cy="32" r="3.6" fill="url(#om-moon)"/><circle class="moon-live" r="3.6" fill="url(#om-moon)"><animateMotion dur="14s" repeatCount="indefinite" path="${ring}"/></circle>`
+    : '<circle cx="59" cy="32" r="3.6" fill="url(#om-moon)"/>';
+  return `<svg viewBox="0 0 64 64" ${label ? `role="img" aria-label="${escapeHtml(label)}"` : 'aria-hidden="true"'} xmlns="http://www.w3.org/2000/svg">
+<defs><radialGradient id="om-pearl" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e2edef"/><stop offset="1" stop-color="#9fc4c9"/></radialGradient>
+<linearGradient id="om-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9af0d9"/><stop offset=".5" stop-color="#35b59c"/><stop offset="1" stop-color="#1a7f78"/></linearGradient>
+<radialGradient id="om-moon" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#d9fff3"/><stop offset="1" stop-color="#3fbfa3"/></radialGradient></defs>
+<circle cx="32" cy="32" r="11.5" fill="url(#om-pearl)" stroke="#6fa7ae" stroke-opacity=".45" stroke-width=".6"/>
+<g transform="rotate(-32 32 32)"><path d="${ring}" fill="none" stroke="url(#om-ring)" stroke-width="3.4"/>${moon}</g></svg>`;
+}
+
+const FAVICON = `data:image/svg+xml,${encodeURIComponent(orbitMark())}`;
 
 function contactHtml(site) {
   return site.supportEmail
@@ -54,15 +101,18 @@ function contactHtml(site) {
     : 'the support address on your Orbit payment receipt';
 }
 
-function page(site, path, title, body) {
+function page(site, path, title, body, {doc = true} = {}) {
   const nav = NAV.map(([href, label]) =>
     `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Orbit</title>
-<meta name="description" content="Orbit is a Windows AI assistant that can chat, code and work across your desktop and browser.">
-<style>${STYLE}</style></head><body><header><a class="brand" href="/">Orbit</a><nav aria-label="Site">${nav}</nav></header>
-<main>${body}</main><footer>${site.operatorName === 'Orbit' ? '' : `Orbit is operated by ${escapeHtml(site.operatorName)}. `}Contact: ${contactHtml(site)}.
-Orbit is built on the open-source OpenCode project and is not affiliated with or endorsed by OpenCode, Anthropic, Amazon, or other model providers.</footer></body></html>`;
+<meta name="description" content="Orbit is a Windows AI assistant that can chat, code, and work across your desktop and browser.">
+<meta name="theme-color" content="#0b1218" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f6f8f9" media="(prefers-color-scheme: light)">
+<link rel="icon" href="${FAVICON}"><style>${STYLE}</style></head><body>
+<header class="wrap top"><a class="brand" href="/">${orbitMark()}Orbit</a><nav aria-label="Site">${nav}</nav></header>
+<main class="wrap${doc ? ' doc' : ''}">${body}</main>
+<footer class="wrap foot"><div><span>${site.operatorName === 'Orbit' ? '' : `Orbit is operated by ${escapeHtml(site.operatorName)}. `}Contact: ${contactHtml(site)}.</span>
+<span>Orbit is built on the open-source OpenCode project and is not affiliated with or endorsed by OpenCode, Anthropic, Amazon, or other model providers.</span></div></footer></body></html>`;
 }
 
 function money(amount, currency) {
@@ -72,18 +122,29 @@ function money(amount, currency) {
 
 function home(site, {plans, freeDailyLimit}) {
   const cards = [`<div class="plan"><h3>Free</h3><div class="price">$0</div><p>${freeDailyLimit} messages a day. No card needed.</p></div>`]
-    .concat(plans.map(plan => `<div class="plan"><h3>${escapeHtml(plan.name)}</h3>
+    .concat(plans.map(plan => `<div class="plan${plan.id === 'pro' ? ' featured' : ''}"><h3>${escapeHtml(plan.name)}</h3>
 <div class="price">${money(plan.amount, plan.currency)}${plan.interval ? ` <small>/ ${escapeHtml(plan.interval)}</small>` : ' <small>once</small>'}</div>
 <p>${escapeHtml(plan.description || (plan.mode === 'subscription' ? `${plan.dailyLimit} messages a day.` : `${plan.credits} credits.`))}</p></div>`)).join('');
-  return page(site, '/', 'AI that works on your PC', `<h1>An AI assistant that can actually use your computer.</h1>
-<p class="lede">Orbit chats, writes code, and, when you ask, controls your browser and desktop to get work done. Create an account and start; there are no API keys to set up.</p>
-${site.downloadUrl ? `<a class="button" href="${escapeHtml(site.downloadUrl)}">Download for Windows</a>` : ''}
-<h2 id="pricing">Pricing</h2><div class="plans">${cards}</div>
-<p class="muted">Prices in USD. Subscriptions renew monthly until cancelled and can be cancelled any time from <strong>Settings → Orbit account → Manage billing</strong>. Credit packs are one-time purchases; one credit covers one message beyond your daily allowance. See the <a href="/legal/refunds">refund policy</a>.</p>
-<h2>What Orbit does</h2><ul><li>Chat with leading AI models, with formatted answers, code, and tables.</li>
-<li>Browser and desktop control that you start, watch, and can stop at any time.</li>
-<li>Your conversations and files stay on your PC; Orbit's servers do not store your chats.</li></ul>
-<h2>Support</h2><p>Questions, billing, or account deletion: ${contactHtml(site)}.</p>`);
+  const primary = site.downloadUrl
+    ? `<a class="button" href="${escapeHtml(site.downloadUrl)}">Download for Windows</a><a class="textlink" href="#pricing">See pricing</a>`
+    : '<a class="button" href="#pricing">See pricing</a>';
+  return page(site, '/', 'AI that works on your PC', `<section class="hero">
+<div><h1>An AI that can actually use your computer.</h1>
+<p class="lede">Orbit chats, writes code, and, when you ask, takes the wheel of your browser and desktop to get real work done. Make an account and start. No API keys, no setup.</p>
+<div class="ctas">${primary}</div><p class="fine">For Windows 10 and 11. Free to start.</p></div>
+<div class="stage">${orbitMark({animated: true})}</div></section>
+<section class="section" aria-labelledby="does"><h2 id="does">Ask it. Or hand it the work.</h2>
+<p>One app for thinking things through and for getting them done.</p>
+<ul class="abilities">
+<li><h3>Talk it through</h3><p>Chat with leading AI models. Answers come back formatted, with code, tables, and files you can use.</p></li>
+<li><h3>Hand off the busywork</h3><p>When you ask, Orbit opens your browser, clicks, types, and moves between desktop apps to finish the task.</p></li>
+<li><h3>Stay in charge</h3><p>Orbit asks before it runs a command or edits a file, and you can stop it at any moment.</p></li>
+<li><h3>Private by default</h3><p>Your conversations and files stay on your PC. Orbit's servers pass messages to the model and keep no chat history.</p></li></ul></section>
+<section class="section" id="pricing" aria-labelledby="pricing-title"><h2 id="pricing-title">Simple pricing</h2>
+<p>Start free. Upgrade inside the app from <strong>Settings → Orbit account</strong> when you need more.</p>
+<div class="plans">${cards}</div>
+<p class="note">Prices in USD. Subscriptions renew monthly until cancelled and can be cancelled any time from <strong>Manage billing</strong>. Credit packs are one-time purchases; one credit covers one message beyond your daily allowance. See the <a href="/legal/refunds">refund policy</a>.</p></section>
+<section class="section" aria-labelledby="help"><h2 id="help">Need a hand?</h2><p>Questions, billing, or account deletion: ${contactHtml(site)}.</p></section>`, {doc: false});
 }
 
 function terms(site) {

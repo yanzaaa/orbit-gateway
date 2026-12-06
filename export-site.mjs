@@ -1,0 +1,44 @@
+// Renders the public site to static files for hosting outside the gateway (for example Netlify).
+// Usage: node gateway/export-site.mjs <site.config.json> <outDir>
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {renderSite, siteConfigFromEnv, orbitMark} from './legal.mjs';
+
+const [configPath, outDir] = process.argv.slice(2);
+if (!configPath || !outDir) {
+  console.error('Usage: node gateway/export-site.mjs <site.config.json> <outDir>');
+  process.exit(2);
+}
+const config = JSON.parse(await readFile(configPath, 'utf8'));
+const site = siteConfigFromEnv({
+  ORBIT_OPERATOR_NAME: config.operatorName, ORBIT_SUPPORT_EMAIL: config.supportEmail,
+  ORBIT_LEGAL_JURISDICTION: config.jurisdiction, ORBIT_DOWNLOAD_URL: config.downloadUrl
+});
+const plans = Array.isArray(config.plans) ? config.plans : [];
+const context = {plans: async () => plans, freeDailyLimit: config.freeDailyLimit ?? 50};
+
+const pages = {'/': 'index.html', '/legal/terms': 'legal/terms/index.html', '/legal/privacy': 'legal/privacy/index.html',
+  '/legal/refunds': 'legal/refunds/index.html', '/legal/acceptable-use': 'legal/acceptable-use/index.html',
+  '/.well-known/security.txt': '.well-known/security.txt'};
+
+async function write(relative, body) {
+  const target = path.join(outDir, relative);
+  await mkdir(path.dirname(target), {recursive: true});
+  await writeFile(target, body);
+}
+
+for (const [route, file] of Object.entries(pages)) {
+  const result = await renderSite(route, site, context);
+  if (result) await write(file, result.body);
+}
+await write('orbit-mark.svg', orbitMark());
+await write('_redirects', '/legal /legal/terms 301\n');
+await write('_headers', `/*
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+`);
+console.log(`Exported site to ${outDir}`);
