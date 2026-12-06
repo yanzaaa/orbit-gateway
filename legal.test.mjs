@@ -37,3 +37,10 @@ test('support form renders only in the static export, and the support URL become
   assert.match(form, /netlify-honeypot="company"/);
   assert.match(form, /aria-current="page">Support/);
 });
+test('verification page renders only with a valid Turnstile site key', async () => {
+  assert.throws(() => siteConfigFromEnv({ORBIT_CAPTCHA_SITE_KEY: 'bad"key'}), /Turnstile/);
+  assert.equal(await renderSite('/verify', siteConfigFromEnv({}), {}), null);
+  const page = (await renderSite('/verify', siteConfigFromEnv({ORBIT_CAPTCHA_SITE_KEY: '0x4AAAAAAAsynthetic'}), {})).body;
+  assert.match(page, /data-sitekey="0x4AAAAAAAsynthetic"/);
+  assert.match(page, /src="\/verify\.js"/);
+});

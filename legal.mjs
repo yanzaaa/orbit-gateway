@@ -30,7 +30,12 @@ export function siteConfigFromEnv(env) {
   const supportUrl = httpsUrl(env.ORBIT_SUPPORT_URL?.trim(), 'ORBIT_SUPPORT_URL');
   // The support form posts to Netlify Forms, so it is only rendered by the static export.
   const supportForm = env.ORBIT_SUPPORT_FORM === '1';
-  return {operatorName, supportEmail, supportUrl, supportForm, jurisdiction, downloadUrl};
+  // Public Cloudflare Turnstile site key; the desktop app opens /verify when Supabase asks for a CAPTCHA.
+  const captchaSiteKey = env.ORBIT_CAPTCHA_SITE_KEY?.trim() || '';
+  if (captchaSiteKey && !/^[0-9A-Za-z_-]{8,100}$/.test(captchaSiteKey)) {
+    throw new Error('ORBIT_CAPTCHA_SITE_KEY must be a Turnstile site key.');
+  }
+  return {operatorName, supportEmail, supportUrl, supportForm, captchaSiteKey, jurisdiction, downloadUrl};
 }
 
 const STYLE = `
@@ -255,13 +260,27 @@ function supportSent(site) {
 <p>Thanks. We\u2019ll reply to the email you gave, usually within one business day.</p><p><a class="textlink" href="/">Back to Orbit \u2192</a></p>`);
 }
 
+// Opened by the desktop app in a sandboxed window; verify.js hands the token back through the page title.
+function verify(site) {
+  return page(site, '/verify', 'Quick check', `<h1>Quick check</h1>
+<p>Confirm you\u2019re a person to finish signing in to Orbit. This window closes by itself.</p>
+<div class="cf-turnstile" data-sitekey="${escapeHtml(site.captchaSiteKey)}" data-callback="orbitVerified" data-error-callback="orbitVerifyFailed" data-expired-callback="orbitVerifyExpired" data-theme="auto"></div>
+<script src="/verify.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`);
+}
+
+export const VERIFY_SCRIPT = `window.orbitVerified = function (token) { document.title = 'orbit-verified:' + token; };
+window.orbitVerifyFailed = function () { document.title = 'orbit-verify-failed'; };
+window.orbitVerifyExpired = function () { document.title = 'Quick check'; };
+`;
+
 function complete(site) {
   return page(site, '/billing/complete', 'Billing', `<h1>You\u2019re all set</h1>
 <p>Return to Orbit. Your plan updates within a minute; open <strong>Settings \u2192 Orbit account</strong> and choose <strong>Refresh plan &amp; usage</strong> if it has not changed yet.</p><p class="muted">You can close this tab.</p>`);
 }
 
 export const SITE_PATHS = new Set(['/', '/legal', '/legal/terms', '/legal/privacy', '/legal/refunds',
-  '/legal/acceptable-use', '/billing/complete', '/support', '/support/sent', '/.well-known/security.txt']);
+  '/legal/acceptable-use', '/billing/complete', '/support', '/support/sent', '/verify', '/.well-known/security.txt']);
 
 // Returns {status, type, body} for a public site path, or null when the path is not a site page.
 export async function renderSite(path, site, context) {
@@ -280,6 +299,7 @@ export async function renderSite(path, site, context) {
     case '/billing/complete': return html(complete(site));
     case '/support': return site.supportForm ? html(support(site)) : null;
     case '/support/sent': return site.supportForm ? html(supportSent(site)) : null;
+    case '/verify': return site.captchaSiteKey ? html(verify(site)) : null;
     case '/.well-known/security.txt': {
       const contact = site.supportEmail ? `mailto:${site.supportEmail}` : site.supportUrl;
       if (!contact) return null;
