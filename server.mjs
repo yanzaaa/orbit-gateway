@@ -214,6 +214,16 @@ export function createGateway(config, options = {}) {
       res.writeHead(200, {'content-type': 'application/json'}).end('{"ok":true}');
       return;
     }
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/billing/complete') {
+      res.writeHead(200, {'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'"});
+      res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>Orbit billing</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;' +
+        'padding:0 1.5rem;color:#1d1d1f}h1{font-size:1.4rem}</style><h1>You\u2019re all set</h1>' +
+        '<p>Return to Orbit. Your plan updates within a minute; open <strong>Settings \u2192 Orbit account</strong> ' +
+        'and choose <strong>Refresh plan &amp; usage</strong> if it has not changed yet.</p><p>You can close this tab.</p>');
+      return;
+    }
     if (req.method === 'GET' && req.url === '/v1/plans') {
       try {
         const plans = billing ? await billing.plans() : [];

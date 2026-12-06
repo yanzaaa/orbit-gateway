@@ -78,6 +78,11 @@ test('budget reservations reject multimodal requests and stop forwarding at the 
     const health = await fetch(`${origin}/healthz`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), {ok: true});
+    const complete = await fetch(`${origin}/billing/complete?session_id=cs_test`);
+    assert.equal(complete.status, 200);
+    assert.match(complete.headers.get('content-type'), /text\/html/);
+    assert.match(complete.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.match(await complete.text(), /Return to Orbit/);
     const headers = {authorization: `Bearer ${token}`, 'content-type': 'application/json'};
     const send = (messages, requestHeaders = headers) => fetch(`${origin}/v1/chat/completions`, {
       method: 'POST', headers: requestHeaders, body: JSON.stringify({model: 'model', messages})
