@@ -3,7 +3,7 @@ import {pathToFileURL} from 'node:url';
 import {createRemoteJWKSet, jwtVerify} from 'jose';
 import {accountUsage, openUsageDatabase, reserve} from './entitlements.mjs';
 import {BillingActionError, billingConfigFromEnv, createBilling} from './billing.mjs';
-import {awsCredentialsFromEnv, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
+import {awsCredentialProvider, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -93,6 +93,7 @@ export function configFromEnv(env) {
     };
   }
   const models = new Map();
+  let awsCredentials;
   for (const definition of definitions) {
     if (!definition || typeof definition !== 'object' || Array.isArray(definition) ||
         typeof definition.id !== 'string' || !definition.id.trim() || definition.id.length > 200 ||
@@ -121,7 +122,8 @@ export function configFromEnv(env) {
     if (definition.auth === 'aws-sigv4') {
       const region = definition.region ?? regionFromBedrockUrl(url);
       if (!region) throw new Error(`Model ${definition.id} needs a region for aws-sigv4.`);
-      aws = {region, service: 'bedrock', credentials: awsCredentialsFromEnv(env)};
+      awsCredentials ??= awsCredentialProvider(env);
+      aws = {region, service: 'bedrock', getCredentials: awsCredentials};
     } else {
       key = env[definition.keyEnv];
       if (typeof key !== 'string' || !key.trim() || key.length > 16384 || /[^\x21-\x7e]/.test(key)) {
@@ -330,7 +332,8 @@ export function createGateway(config, options = {}) {
         const payload = JSON.stringify(body);
         const headers = model.aws
           ? signRequest({method: 'POST', url: model.target, headers: {'content-type': 'application/json'},
-            body: payload, ...model.aws})
+            body: payload, region: model.aws.region, service: model.aws.service,
+            credentials: await model.aws.getCredentials()})
           : {'authorization': `Bearer ${model.key}`, 'content-type': 'application/json'};
         const upstream = await fetch(model.target, {
           method: 'POST', redirect: 'error', signal: controller.signal, headers, body: payload

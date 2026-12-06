@@ -228,6 +228,8 @@ test('routes allowlisted models to distinct providers and enforces paid access',
     };
     const config = configFromEnv(env);
     assert.throws(() => configFromEnv({...env, AWS_SECRET_ACCESS_KEY: ''}), /AWS_ACCESS_KEY_ID/);
+    assert.ok(configFromEnv({...env, AWS_ACCESS_KEY_ID: '', AWS_SECRET_ACCESS_KEY: '',
+      ORBIT_AWS_CREDENTIALS: 'instance'}).models.get('iam').aws);
     const noRegion = JSON.parse(env.ORBIT_MODELS_JSON);
     delete noRegion[2].region;
     assert.throws(() => configFromEnv({...env, ORBIT_MODELS_JSON: JSON.stringify(noRegion)}), /region/);

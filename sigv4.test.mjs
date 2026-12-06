@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {awsCredentialsFromEnv, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
+import {awsCredentialProvider, awsCredentialsFromEnv, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
 
 const credentials = {accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY'};
 
@@ -10,6 +10,33 @@ test('matches the AWS SigV4 get-vanilla test vector', () => {
   assert.equal(headers.authorization, 'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, ' +
     'SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31');
   assert.equal(headers['x-amz-date'], '20150830T123600Z');
+});
+
+test('loads, caches, and refreshes EC2 instance role credentials', async () => {
+  let loads = 0;
+  const expiration = new Date(Date.now() + 3600000).toISOString();
+  const fakeImds = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === '/latest/api/token') {
+      assert.equal(init.method, 'PUT');
+      return new Response('tok');
+    }
+    assert.equal(init.headers['x-aws-ec2-metadata-token'], 'tok');
+    if (path.endsWith('/security-credentials/')) return new Response('orbit-role\n');
+    loads++;
+    return new Response(JSON.stringify({Code: 'Success', AccessKeyId: 'ASIAEXAMPLE12345678', SecretAccessKey: 'secret',
+      Token: `session-${loads}`, Expiration: expiration}));
+  };
+  const provider = awsCredentialProvider({ORBIT_AWS_CREDENTIALS: 'instance'}, fakeImds);
+  const first = await provider();
+  assert.equal(first.sessionToken, 'session-1');
+  assert.equal((await provider()).sessionToken, 'session-1');
+  assert.equal((await provider(Date.now() + 3600000 - 60000)).sessionToken, 'session-2');
+  assert.equal(loads, 2);
+  assert.throws(() => awsCredentialProvider({ORBIT_AWS_CREDENTIALS: 'env'}), /must be "instance"/);
+  const missingRole = awsCredentialProvider({ORBIT_AWS_CREDENTIALS: 'instance'},
+    async url => new Response(new URL(url).pathname === '/latest/api/token' ? 'tok' : '', {status: url.endsWith('/') ? 404 : 200}));
+  await assert.rejects(missingRole(), /instance role/);
 });
 
 test('reads AWS credentials and Bedrock regions safely', () => {
