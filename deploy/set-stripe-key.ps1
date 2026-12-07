@@ -30,9 +30,10 @@ if ($key -notmatch '^(sk|rk)_live_[A-Za-z0-9]+$') {
 
 # Creates (or reuses, by lookup key) the Stripe prices for the current plan lineup and stores the plan list in SSM.
 $lineup = @(
-  @{ id = 'plus'; name = 'Plus'; description = '1,000 messages a day, every model.'; mode = 'subscription'; amount = 500; dailyLimit = 1000; lookup = 'orbit_plus_monthly_v2' },
-  @{ id = 'pro'; name = 'Pro'; description = '3,000 messages a day, every model, priority for heavy work.'; mode = 'subscription'; amount = 1200; dailyLimit = 3000; lookup = 'orbit_pro_monthly_v2' },
-  @{ id = 'credits-5000'; name = 'Credit Pack'; description = '5,000 extra messages. One-time; never expire.'; mode = 'payment'; amount = 500; credits = 5000; lookup = 'orbit_credits_5000_v2' }
+  @{ id = 'plus'; name = 'Plus'; description = '1,000 messages a day, every model.'; mode = 'subscription'; amount = 800; dailyLimit = 1000; lookup = 'orbit_plus_monthly_v3' },
+  @{ id = 'pro'; name = 'Pro'; description = '3,000 messages a day, every model, priority for heavy work.'; mode = 'subscription'; amount = 1600; dailyLimit = 3000; lookup = 'orbit_pro_monthly_v3' },
+  @{ id = 'credits-20000'; name = 'Credit Pack'; description = '20,000 extra messages. One-time; never expire.'; mode = 'payment'; amount = 10000; credits = 20000; lookup = 'orbit_credits_20000_v3' },
+  @{ id = 'credits-60000'; name = 'Big Credit Pack'; description = '60,000 extra messages. One-time; never expire.'; mode = 'payment'; amount = 25000; credits = 60000; lookup = 'orbit_credits_60000_v3' }
 )
 $stripe = @{ Authorization = "Bearer $key" }
 $plans = foreach ($plan in $lineup) {
@@ -60,7 +61,7 @@ try {
   & $Aws ssm put-parameter --region $Region --cli-input-json "file://$tmp" --query Version --output text | Out-Null
   if ($LASTEXITCODE) { throw 'Could not store the plan list in AWS SSM.' }
 } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
-Write-Host 'Stripe prices ready: Plus $5/month, Pro $12/month, Credit Pack $5.'
+Write-Host 'Stripe prices ready: Plus $8/month, Pro $16/month, credit packs $100 and $250.'
 
 $tmp = [IO.Path]::GetTempFileName()
 try {

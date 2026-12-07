@@ -155,7 +155,7 @@ function home(site, {plans, freeDailyLimit}) {
   return page(site, '/', 'AI that works on your PC', `<section class="hero">
 <div><h1>An AI that can actually use your computer.</h1>
 <p class="lede">Orbit chats, writes code, and, when you ask, takes the wheel of your browser and desktop to get real work done. Make an account and start. No API keys, no setup.</p>
-<div class="ctas">${primary}</div><p class="fine">For Windows 10 and 11. Free every day; paid plans from $5 a month.</p></div>
+<div class="ctas">${primary}</div><p class="fine">For Windows 10 and 11. Free every day; paid plans from $8 a month.</p></div>
 <div class="stage">${orbitMark({animated: true})}</div></section>
 <section class="section" aria-labelledby="does"><h2 id="does">Ask it. Or hand it the work.</h2>
 <p>One app for thinking things through and for getting them done.</p>
