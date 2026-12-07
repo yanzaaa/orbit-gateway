@@ -82,6 +82,7 @@ grep -v -E '^(ORBIT_STRIPE_SECRET_KEY|ORBIT_STRIPE_TEST_SECRET|ORBIT_STRIPE_WEBH
 { echo "ORBIT_STRIPE_SECRET_KEY=$SK"; echo "ORBIT_STRIPE_WEBHOOK_SECRET=$WH"; echo "ORBIT_PLANS_JSON=$PLANS";
   echo "ORBIT_BILLING_RETURN_URL=GATEWAY/billing/complete"; } >> "$f.new"
 chmod 600 "$f.new"; mv "$f.new" "$f"
+umask 022
 /opt/orbit/update.sh > /tmp/orbit-update.log 2>&1
 sleep 5
 if ! docker ps --filter name=orbit-gateway --filter status=running -q | grep -q .; then
@@ -90,7 +91,7 @@ if ! docker ps --filter name=orbit-gateway --filter status=running -q | grep -q 
 fi
 rm -f "$f.bak"; echo 'Gateway restarted with billing enabled.'
 '@
-$remote = $remote.Replace('REGION', $Region).Replace('GATEWAY', $GatewayUrl)
+$remote = $remote.Replace("`r", '').Replace('REGION', $Region).Replace('GATEWAY', $GatewayUrl)
 $tmp = [IO.Path]::GetTempFileName()
 try {
   [IO.File]::WriteAllText($tmp, (@{ commands = @($remote) } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
