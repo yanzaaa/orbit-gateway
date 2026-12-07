@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {exportJWK, generateKeyPair, SignJWT} from 'jose';
 import {configFromEnv, createGateway} from './server.mjs';
-import {openUsageDatabase, setPaidEntitlement} from './entitlements.mjs';
+import {accountId, grantCredits, openUsageDatabase, setPaidEntitlement} from './entitlements.mjs';
 
 async function listen(server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -438,5 +438,79 @@ test('authenticates, forwards safely and enforces durable per-user and global li
     if (upstream.listening) await close(upstream);
     if (jwks.listening) await close(jwks);
     await rm(root, {recursive: true, force: true});
+  }
+});
+
+test('charges credits from measured token usage, allowance first and then prepaid credits', async () => {
+  const {publicKey, privateKey} = await generateKeyPair('RS256');
+  const key = {...await exportJWK(publicKey), kid: 'test-key', alg: 'RS256', use: 'sig'};
+  const jwks = http.createServer((req, res) =>
+    res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({keys: [key]})));
+  const received = [];
+  const upstream = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    received.push(body);
+    if (body.stream) {
+      res.writeHead(200, {'content-type': 'text/event-stream'});
+      res.write('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
+      res.end('data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":200,' +
+        '"prompt_tokens_details":{"cached_tokens":500}}}\n\ndata: [DONE]\n\n');
+    } else {
+      res.writeHead(200, {'content-type': 'application/json'})
+        .end('{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50}}');
+    }
+  });
+  const directory = await mkdtemp(path.join(tmpdir(), 'orbit-metering-'));
+  let gateway;
+  try {
+    const jwksUrl = await listen(jwks);
+    const upstreamUrl = await listen(upstream);
+    const dbPath = path.join(directory, 'usage.db');
+    const config = configFromEnv({
+      ORBIT_ISSUER: 'https://identity.example/', ORBIT_AUDIENCE: 'orbit',
+      ORBIT_JWKS_URL: `${jwksUrl}/keys`, ORBIT_DB_PATH: dbPath, ORBIT_UPSTREAM_KEY: 'synthetic',
+      ORBIT_MODELS_JSON: JSON.stringify([{id: 'metered', model: 'upstream-model', url: `${upstreamUrl}/v1`,
+        keyEnv: 'ORBIT_UPSTREAM_KEY', pricing: {input: 10, output: 100, cachedInput: 1}}]),
+      ORBIT_USER_DAILY_LIMIT: '30', ORBIT_GLOBAL_DAILY_LIMIT: '1000', ORBIT_MAX_OUTPUT_TOKENS: '64',
+      ORBIT_CONCURRENCY: '2', ORBIT_USER_DAILY_BUDGET_MICROUSD: '1000000',
+      ORBIT_GLOBAL_DAILY_BUDGET_MICROUSD: '1000000'
+    });
+    const db = openUsageDatabase(dbPath);
+    grantCredits(db, accountId(config.issuer, 'alice'), 'test-pack', 10);
+    db.close();
+    const token = await new SignJWT({}).setProtectedHeader({alg: 'RS256', kid: 'test-key'})
+      .setIssuer(config.issuer).setAudience(config.audience).setSubject('alice').setExpirationTime('5m')
+      .sign(privateKey);
+    gateway = createGateway(config);
+    const origin = await listen(gateway);
+    const headers = {authorization: `Bearer ${token}`, 'content-type': 'application/json'};
+    const models = await (await fetch(`${origin}/v1/models`, {headers})).json();
+    assert.equal(models.data[0].orbit_typical_credits, 90);
+    const send = stream => fetch(`${origin}/v1/chat/completions`, {method: 'POST', headers,
+      body: JSON.stringify({model: 'metered', stream, messages: [{role: 'user', content: 'hello'}]})});
+    const streamed = await send(true);
+    assert.equal(streamed.status, 200);
+    assert.match(await streamed.text(), /\[DONE\]/);
+    assert.deepEqual(received[0].stream_options, {include_usage: true});
+    // 500 uncached x 10 + 500 cached x 1 + 200 output x 100 = 25,500 micro-USD = 26 credits.
+    let account = await (await fetch(`${origin}/v1/account`, {headers})).json();
+    assert.equal(account.used, 26);
+    assert.equal(account.credits, 10);
+    assert.equal(account.reservedMicrousd, 25500);
+    const plain = await send(false);
+    assert.equal(plain.status, 200);
+    await plain.text();
+    // 100 x 10 + 50 x 100 = 6,000 micro-USD = 6 credits: 4 left in the allowance, 2 from the pack.
+    account = await (await fetch(`${origin}/v1/account`, {headers})).json();
+    assert.equal(account.used, 32);
+    assert.equal(account.credits, 8);
+    assert.equal(account.reservedMicrousd, 31500);
+  } finally {
+    if (gateway?.listening) await close(gateway);
+    if (upstream.listening) await close(upstream);
+    if (jwks.listening) await close(jwks);
+    await rm(directory, {recursive: true, force: true});
   }
 });

@@ -158,7 +158,43 @@ export function reserveRequest(db, subject, config, now = Date.now(), requiresPa
     update.run(day, account);
     if (free) update.run(day, '*');
     db.exec('COMMIT');
-    return {day, account, usedCredit, free, microusd: reserved};
+    return {day, account, usedCredit, free, microusd: reserved, limit: state.limit,
+      packOnly: requiresPaid && !state.subscribed};
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+// Converts a measured model cost into credits (at least one) and charges everything beyond the one
+// credit taken by reserveRequest: from the daily allowance first, then from prepaid credits.
+// Also replaces the estimated spend reservation with the measured cost. Returns credits charged.
+export function settleRequest(db, reservation, actualMicrousd, creditMicrousd = 1000) {
+  if (!reservation) return 0;
+  const actual = Number.isFinite(actualMicrousd) && actualMicrousd > 0 ? Math.ceil(actualMicrousd) : 0;
+  const credits = Math.max(1, Math.ceil(actual / creditMicrousd));
+  const extra = credits - 1;
+  const {day, account, free = true, limit = 0, packOnly = false, microusd = 0} = reservation;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (extra > 0) {
+      const used = db.prepare('SELECT requests FROM usage WHERE day = ? AND account = ?').get(day, account)?.requests || 0;
+      const fromPack = packOnly ? extra : Math.max(0, used + extra - limit) - Math.max(0, used - limit);
+      const usage = db.prepare('INSERT INTO usage (day, account, requests) VALUES (?, ?, ?) ' +
+        'ON CONFLICT(day, account) DO UPDATE SET requests = requests + excluded.requests');
+      usage.run(day, account, extra);
+      if (free) usage.run(day, '*', extra);
+      if (fromPack > 0) {
+        db.prepare('UPDATE credits SET balance = MAX(balance - ?, 0) WHERE account = ?').run(fromPack, account);
+      }
+    }
+    if (microusd) {
+      const spending = db.prepare('UPDATE spending_reservations SET microusd = MAX(microusd + ?, 0) WHERE day = ? AND account = ?');
+      spending.run(actual - microusd, day, account);
+      spending.run(actual - microusd, day, '*');
+    }
+    db.exec('COMMIT');
+    return credits;
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;

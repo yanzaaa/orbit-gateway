@@ -1,7 +1,7 @@
 import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {createRemoteJWKSet, jwtVerify} from 'jose';
-import {accountUsage, openUsageDatabase, releaseRequest, reserveRequest} from './entitlements.mjs';
+import {accountUsage, openUsageDatabase, releaseRequest, reserveRequest, settleRequest} from './entitlements.mjs';
 import {BillingActionError, billingConfigFromEnv, createBilling} from './billing.mjs';
 import {awsCredentialProvider, regionFromBedrockUrl, signRequest} from './sigv4.mjs';
 import {renderSite, siteConfigFromEnv, SITE_PATHS} from './legal.mjs';
@@ -46,6 +46,70 @@ function positiveMicrousd(value, name) {
     throw new Error(`${name} must be a positive integer no greater than 1000000000000 micro-USD.`);
   }
   return number;
+}
+
+function validPricing(pricing) {
+  const rate = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000;
+  return pricing && typeof pricing === 'object' && !Array.isArray(pricing) &&
+    rate(pricing.input) && rate(pricing.output) &&
+    (pricing.cachedInput === undefined || rate(pricing.cachedInput)) &&
+    Object.keys(pricing).every(key => ['input', 'output', 'cachedInput'].includes(key));
+}
+
+// Prices are USD per million tokens, which is the same number as micro-USD per token.
+function estimateMicrousd(model, payloadBytes, outputTokens) {
+  if (!model.pricing) return model.reservationMicrousd;
+  return Math.max(1, Math.ceil(payloadBytes / 3 * model.pricing.input + outputTokens * model.pricing.output));
+}
+
+function usageMicrousd(pricing, usage) {
+  const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
+  const prompt = count(usage.prompt_tokens);
+  const cached = Math.min(prompt, count(usage.prompt_tokens_details?.cached_tokens));
+  return (prompt - cached) * pricing.input + cached * pricing.cachedInput +
+    count(usage.completion_tokens) * pricing.output;
+}
+
+// Watches a proxied response for the provider's token usage report without altering it.
+function createMeter(stream) {
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let buffer = '';
+  let usage = null;
+  const scan = line => {
+    if (!line.startsWith('data:') || !line.includes('"usage"')) return;
+    try {
+      const parsed = JSON.parse(line.slice(5));
+      if (parsed?.usage && typeof parsed.usage === 'object') usage = parsed.usage;
+    } catch {}
+  };
+  return {
+    total: 0,
+    observe(value) {
+      if (!stream) { chunks.push(value); return; }
+      buffer += decoder.decode(value, {stream: true});
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      if (buffer.length > 1048576) buffer = '';
+      lines.forEach(line => scan(line.trim()));
+    },
+    usage() {
+      if (stream) { scan(buffer.trim()); buffer = ''; }
+      else if (chunks.length) {
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (parsed?.usage && typeof parsed.usage === 'object') usage = parsed.usage;
+        } catch {}
+        chunks.length = 0;
+      }
+      return usage;
+    }
+  };
+}
+
+export function typicalCredits(model, creditMicrousd = 1000) {
+  if (!model.pricing) return null;
+  return Math.max(1, Math.ceil((3000 * model.pricing.input + 600 * model.pricing.output) / creditMicrousd));
 }
 
 export function configFromEnv(env) {
@@ -118,12 +182,13 @@ export function configFromEnv(env) {
         (definition.reservationMicrousd !== undefined &&
           (!Number.isSafeInteger(definition.reservationMicrousd) || definition.reservationMicrousd < 1 ||
             definition.reservationMicrousd > 1000000000000)) ||
+        (definition.pricing !== undefined && !validPricing(definition.pricing)) ||
         Object.keys(definition).some(key =>
-          !['id', 'model', 'url', 'keyEnv', 'auth', 'region', 'paidOnly', 'reservationMicrousd'].includes(key))) {
-      throw new Error('Each model needs a valid id, model, url, keyEnv (or auth "aws-sigv4" with optional region), optional paidOnly, and reservationMicrousd.');
+          !['id', 'model', 'url', 'keyEnv', 'auth', 'region', 'paidOnly', 'reservationMicrousd', 'pricing'].includes(key))) {
+      throw new Error('Each model needs a valid id, model, url, keyEnv (or auth "aws-sigv4" with optional region), optional paidOnly, reservationMicrousd, and pricing {input, output, cachedInput} in USD per million tokens.');
     }
-    if (budgets && definition.reservationMicrousd === undefined) {
-      throw new Error('Each model needs reservationMicrousd when budgets are enabled.');
+    if (budgets && definition.reservationMicrousd === undefined && definition.pricing === undefined) {
+      throw new Error('Each model needs pricing or reservationMicrousd when budgets are enabled.');
     }
     if (models.has(definition.id)) throw new Error('Model IDs must be unique.');
     const url = urlForService(definition.url, 'Model URL');
@@ -141,12 +206,16 @@ export function configFromEnv(env) {
     }
     models.set(definition.id, {id: definition.id, model: definition.model,
       target: new URL(`${url.href.replace(/\/$/, '')}/chat/completions`),
-      key, aws, paidOnly: definition.paidOnly === true, reservationMicrousd: definition.reservationMicrousd});
+      key, aws, paidOnly: definition.paidOnly === true, reservationMicrousd: definition.reservationMicrousd,
+      pricing: definition.pricing && {input: definition.pricing.input, output: definition.pricing.output,
+        cachedInput: definition.pricing.cachedInput ?? definition.pricing.input}});
   }
+  const creditMicrousd = env.ORBIT_CREDIT_MICROUSD === undefined
+    ? 1000 : positiveMicrousd(env.ORBIT_CREDIT_MICROUSD, 'ORBIT_CREDIT_MICROUSD');
   const userDailyLimit = positiveInt(env.ORBIT_USER_DAILY_LIMIT, 'ORBIT_USER_DAILY_LIMIT');
   const billing = billingConfigFromEnv(env);
   return {
-    issuer, jwks, audience, models, dbPath: env.ORBIT_DB_PATH,
+    issuer, jwks, audience, models, creditMicrousd, dbPath: env.ORBIT_DB_PATH,
     supabase: Boolean(env.ORBIT_SUPABASE_URL),
     userDailyLimit,
     paidDailyLimit: env.ORBIT_PAID_DAILY_LIMIT === undefined
@@ -335,7 +404,8 @@ export function createGateway(config, options = {}) {
         const models = [...config.models.values()].filter(model => !model.paidOnly || tier === 'paid');
         res.writeHead(200, {'content-type': 'application/json'});
         res.end(JSON.stringify({object: 'list', data: models.map(model => ({
-          id: model.id, object: 'model', owned_by: 'orbit'
+          id: model.id, object: 'model', owned_by: 'orbit',
+          ...(model.pricing ? {orbit_typical_credits: typicalCredits(model, config.creditMicrousd)} : {})
         }))}));
       } catch {
         sendJson(res, 500, 'Model list is unavailable.');
@@ -354,6 +424,23 @@ export function createGateway(config, options = {}) {
     activeBySubject.set(subject, userActive + 1);
     let reservation = null;
     let clientGone = false;
+    let estimate = 0;
+    let metered = null;
+    let meter = createMeter(false);
+    const settle = () => {
+      if (!reservation) return;
+      const current = reservation;
+      reservation = null;
+      try {
+        let actual = current.microusd;
+        if (metered?.pricing) {
+          const usage = meter.usage();
+          actual = usage ? usageMicrousd(metered.pricing, usage)
+            : estimate.input + Math.min(estimate.output, Math.ceil(meter.total / 4)) * metered.pricing.output;
+        }
+        settleRequest(db, current, actual, config.creditMicrousd);
+      } catch { console.error('Usage settlement failed.'); }
+    };
     try {
       const body = await bodyJson(req);
       const model = typeof body?.model === 'string' ? config.models.get(body.model) : undefined;
@@ -380,7 +467,18 @@ export function createGateway(config, options = {}) {
       delete body.max_completion_tokens;
       body.max_tokens = output;
       body.model = model.model;
-      reservation = reserveRequest(db, subject, config, Date.now(), model.paidOnly, model.reservationMicrousd);
+      if (body.stream && model.pricing) {
+        const options = body.stream_options && typeof body.stream_options === 'object' && !Array.isArray(body.stream_options)
+          ? body.stream_options : {};
+        body.stream_options = {...options, include_usage: true};
+      }
+      const payload = JSON.stringify(body);
+      const payloadBytes = Buffer.byteLength(payload);
+      metered = model;
+      meter = createMeter(body.stream === true);
+      estimate = {input: model.pricing ? Math.ceil(payloadBytes / 3 * model.pricing.input) : 0, output};
+      reservation = reserveRequest(db, subject, config, Date.now(), model.paidOnly,
+        estimateMicrousd(model, payloadBytes, output));
       if (!reservation) {
         sendJson(res, 429, 'Daily limit reached. Upgrade or add credits to keep going.'); return;
       }
@@ -391,7 +489,6 @@ export function createGateway(config, options = {}) {
         controller.abort();
       });
       try {
-        const payload = JSON.stringify(body);
         const headers = model.aws
           ? signRequest({method: 'POST', url: model.target, headers: {'content-type': 'application/json'},
             body: payload, region: model.aws.region, service: model.aws.service,
@@ -410,12 +507,12 @@ export function createGateway(config, options = {}) {
         }
         res.writeHead(200, {'content-type': body.stream ? 'text/event-stream; charset=utf-8' : 'application/json'});
         const reader = upstream.body.getReader();
-        let total = 0;
         while (true) {
           const {done, value} = await reader.read();
           if (done) break;
-          total += value.byteLength;
-          if (total > MAX_RESPONSE_BYTES) throw new Error('Response limit exceeded.');
+          meter.total += value.byteLength;
+          if (meter.total > MAX_RESPONSE_BYTES) throw new Error('Response limit exceeded.');
+          if (model.pricing) meter.observe(value);
           if (!res.write(value)) await new Promise((resolve, reject) => {
             const closed = () => { res.off('drain', drained); reject(new Error('Client disconnected.')); };
             const drained = () => { res.off('close', closed); resolve(); };
@@ -424,12 +521,13 @@ export function createGateway(config, options = {}) {
           });
         }
         res.end();
+        settle();
       } finally { clearTimeout(timeout); }
     } catch (error) {
       // A client that hangs up has already cost upstream tokens, so only gateway or provider failures are refunded.
       if (reservation && !res.headersSent && !clientGone) {
         try { releaseRequest(db, {...reservation, microusd: 0}); } catch { console.error('Reservation release failed.'); }
-      }
+      } else settle();
       sendJson(res, error.status || 502, error.status ? error.message : 'Gateway request failed.');
     } finally {
       active--;

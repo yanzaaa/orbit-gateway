@@ -5,21 +5,28 @@
 # Prerequisites already stored in SSM (region us-east-1):
 #   /orbit/stripe/webhook-secret (SecureString). The script creates the plan prices in Stripe itself
 #   and writes /orbit/stripe/plans-json.
-# Usage: powershell -ExecutionPolicy Bypass -File set-stripe-key.ps1
+# Usage: powershell -ExecutionPolicy Bypass -File set-stripe-key.ps1 [-UseStoredKey]
+#   -UseStoredKey reuses the key already stored in SSM, for example to publish a new plan lineup.
 param(
   [string]$InstanceId = 'i-03c98eaf894b66b8b',
   [string]$Region = 'us-east-1',
   [string]$GatewayUrl = 'https://32-193-98-62.sslip.io',
-  [string]$Aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
+  [string]$Aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe',
+  [switch]$UseStoredKey
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Aws)) { $Aws = 'aws' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$secure = Read-Host 'Paste the Stripe live secret key (sk_live_... or rk_live_...); input is hidden' -AsSecureString
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Trim() }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+if ($UseStoredKey) {
+  $key = "$(& $Aws ssm get-parameter --region $Region --name /orbit/stripe/secret-key --with-decryption --query Parameter.Value --output text)".Trim()
+  if ($LASTEXITCODE) { throw 'No Stripe key is stored in AWS SSM yet. Run this script without -UseStoredKey.' }
+} else {
+  $secure = Read-Host 'Paste the Stripe live secret key (sk_live_... or rk_live_...); input is hidden' -AsSecureString
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Trim() }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
 if ($key -notmatch '^(sk|rk)_live_[A-Za-z0-9]+$') {
   if ($key -match '^pk_') { throw 'That is the publishable key (pk_...). In Stripe > Developers > API keys, click Reveal on the Secret key (sk_live_...) and copy that instead.' }
   if ($key -match '^(sk|rk)_test_') { throw 'That is a test-mode key. Turn off Test mode in Stripe, then copy the live Secret key (sk_live_...).' }
@@ -30,10 +37,10 @@ if ($key -notmatch '^(sk|rk)_live_[A-Za-z0-9]+$') {
 
 # Creates (or reuses, by lookup key) the Stripe prices for the current plan lineup and stores the plan list in SSM.
 $lineup = @(
-  @{ id = 'plus'; name = 'Plus'; description = '1,000 messages a day, every model.'; mode = 'subscription'; amount = 800; dailyLimit = 1000; lookup = 'orbit_plus_monthly_v3' },
-  @{ id = 'pro'; name = 'Pro'; description = '3,000 messages a day, every model, priority for heavy work.'; mode = 'subscription'; amount = 1600; dailyLimit = 3000; lookup = 'orbit_pro_monthly_v3' },
-  @{ id = 'credits-20000'; name = 'Credit Pack'; description = '20,000 extra messages. One-time; never expire.'; mode = 'payment'; amount = 10000; credits = 20000; lookup = 'orbit_credits_20000_v3' },
-  @{ id = 'credits-60000'; name = 'Big Credit Pack'; description = '60,000 extra messages. One-time; never expire.'; mode = 'payment'; amount = 25000; credits = 60000; lookup = 'orbit_credits_60000_v3' }
+  @{ id = 'plus'; name = 'Plus'; description = '150 credits a day (about 150 quick replies), every model.'; mode = 'subscription'; amount = 800; dailyLimit = 150; lookup = 'orbit_plus_monthly_v4' },
+  @{ id = 'pro'; name = 'Pro'; description = '400 credits a day for long coding and agent sessions, every model.'; mode = 'subscription'; amount = 2000; dailyLimit = 400; lookup = 'orbit_pro_monthly_v4' },
+  @{ id = 'credits-3000'; name = 'Credit Pack'; description = '3,000 credits. One-time; never expire.'; mode = 'payment'; amount = 500; credits = 3000; lookup = 'orbit_credits_3000_v4' },
+  @{ id = 'credits-13000'; name = 'Big Credit Pack'; description = '13,000 credits. One-time; never expire.'; mode = 'payment'; amount = 2000; credits = 13000; lookup = 'orbit_credits_13000_v4' }
 )
 $stripe = @{ Authorization = "Bearer $key" }
 $plans = foreach ($plan in $lineup) {
@@ -61,7 +68,7 @@ try {
   & $Aws ssm put-parameter --region $Region --cli-input-json "file://$tmp" --query Version --output text | Out-Null
   if ($LASTEXITCODE) { throw 'Could not store the plan list in AWS SSM.' }
 } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
-Write-Host 'Stripe prices ready: Plus $8/month, Pro $16/month, credit packs $100 and $250.'
+Write-Host 'Stripe prices ready: Plus $8/month, Pro $20/month, credit packs $5 and $20.'
 
 $tmp = [IO.Path]::GetTempFileName()
 try {

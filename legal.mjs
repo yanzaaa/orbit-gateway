@@ -145,10 +145,10 @@ function money(amount, currency) {
 }
 
 function home(site, {plans, freeDailyLimit}) {
-  const cards = [`<div class="plan"><h3>Free</h3><div class="price">$0</div><p>${freeDailyLimit} messages a day. No card needed.</p></div>`]
+  const cards = [`<div class="plan"><h3>Free</h3><div class="price">$0</div><p>${freeDailyLimit} credits a day (about ${freeDailyLimit} quick replies). No card needed.</p></div>`]
     .concat(plans.map(plan => `<div class="plan${plan.id === 'pro' ? ' featured' : ''}"><h3>${escapeHtml(plan.name)}</h3>
 <div class="price">${money(plan.amount, plan.currency)}${plan.interval ? ` <small>/ ${escapeHtml(plan.interval)}</small>` : ' <small>once</small>'}</div>
-<p>${escapeHtml(plan.description || (plan.mode === 'subscription' ? `${plan.dailyLimit} messages a day.` : `${plan.credits} credits.`))}</p></div>`)).join('');
+<p>${escapeHtml(plan.description || (plan.mode === 'subscription' ? `${plan.dailyLimit} credits a day.` : `${plan.credits} credits.`))}</p></div>`)).join('');
   const primary = site.downloadUrl
     ? `<a class="button" href="${escapeHtml(site.downloadUrl)}">Download for Windows</a><a class="textlink" href="#pricing">See pricing</a>`
     : '<a class="button" href="#pricing">See pricing</a>';
@@ -167,7 +167,7 @@ function home(site, {plans, freeDailyLimit}) {
 <section class="section" id="pricing" aria-labelledby="pricing-title"><h2 id="pricing-title">Generous free tier. Fair paid plans.</h2>
 <p>Orbit runs on efficient models, so the free plan covers real daily use and paid plans cost a fraction of the usual $20 a month. Upgrade inside the app from <strong>Settings → Orbit account</strong> when you need more.</p>
 <div class="plans">${cards}</div>
-<p class="note">Prices in USD. Subscriptions renew monthly until cancelled and can be cancelled any time from <strong>Manage billing</strong>. Credit packs are one-time purchases; one credit covers one message beyond your daily allowance. See the <a href="/legal/refunds">refund policy</a>.</p></section>
+<p class="note">Prices in USD. Subscriptions renew monthly until cancelled and can be cancelled any time from <strong>Manage billing</strong>. Usage is counted in credits: one credit is about one quick reply on our efficient models, while long answers, large files, and coding sessions on bigger models use more. Credit packs are one-time purchases used after your daily allowance runs out. See the <a href="/legal/refunds">refund policy</a>.</p></section>
 <section class="section" aria-labelledby="help"><h2 id="help">Need a hand?</h2><p>Questions, billing, or account deletion: ${contactHtml(site)}.</p></section>`, {doc: false});
 }
 
@@ -178,7 +178,7 @@ function terms(site) {
   return page(site, '/legal/terms', 'Terms of Service', `<h1>Terms of Service</h1><p class="muted">Effective ${EFFECTIVE_DATE}</p>
 <p>These terms are an agreement between you and ${escapeHtml(site.operatorName)} ("we", "us") covering the Orbit desktop app, the Orbit account and model service, and this website (together, "Orbit"). By creating an account or using Orbit you agree to these terms, the <a href="/legal/privacy">Privacy Policy</a>, the <a href="/legal/acceptable-use">Acceptable Use Policy</a>, and the <a href="/legal/refunds">Refund Policy</a>.</p>
 <h2>1. Eligibility and accounts</h2><p>You must be at least 13 years old to use Orbit, and at least 18 (or have a parent or guardian's permission) to make purchases. You are responsible for activity under your account and for keeping your password secure. One person per account; accounts may not be shared, resold, or used to give others access to the model service.</p>
-<h2>2. The service</h2><p>Orbit sends your messages to third-party AI models through our gateway and returns their replies. Free accounts receive a daily message allowance; paid plans and credits raise it. Allowances, available models, and features may change, and models may be temporarily unavailable. We may apply reasonable fair-use and abuse limits to protect the service.</p>
+<h2>2. The service</h2><p>Orbit sends your messages to third-party AI models through our gateway and returns their replies. Usage is measured in credits based on the amount of text processed and the model used. Free accounts receive a daily credit allowance; paid plans and credit packs raise it. Allowances, available models, and features may change, and models may be temporarily unavailable. We may apply reasonable fair-use and abuse limits to protect the service.</p>
 <h2>3. AI output</h2><p>AI replies can be wrong, incomplete, or offensive, and may resemble existing material. Do not rely on Orbit for medical, legal, financial, safety-critical, or other professional decisions without independent verification. You are responsible for how you use output, including code you run.</p>
 <h2>4. Desktop, browser, and file control</h2><p>Orbit can read files in folders you choose and, when you enable it, operate your mouse, keyboard, windows, and web browser. These actions run on your own device and act with your permissions. Review what Orbit is about to do, keep backups of important data, and do not let it act on accounts, systems, or data you are not authorized to use. You are responsible for actions taken on your device at your direction.</p>
 <h2>5. Plans, billing, and renewal</h2><p>Payments are processed by Stripe. Subscriptions are billed in advance each month and renew automatically until you cancel. You can cancel any time from <strong>Settings → Orbit account → Manage billing</strong>; cancellation takes effect at the end of the current billing period, and you keep paid access until then. Credit packs are one-time purchases. Credits have no cash value, are not transferable, and do not expire while Orbit operates. Prices may change; we will give notice before a change applies to an existing subscription. Applicable taxes may be added. Refunds are covered by the <a href="/legal/refunds">Refund Policy</a>.</p>
@@ -200,10 +200,10 @@ function privacy(site) {
 <h2>What we collect</h2><ul>
 <li><strong>Account:</strong> your email address and sign-in records, managed by Supabase. Passwords are stored by Supabase in hashed form; we never see them.</li>
 <li><strong>Messages for processing:</strong> when you send a message, it passes through our gateway to the AI model that generates the reply. The gateway does not store or log message content.</li>
-<li><strong>Usage and billing records:</strong> an account identifier, daily message counts, your plan, credit balance, and Stripe customer and subscription IDs.</li>
+<li><strong>Usage and billing records:</strong> an account identifier, daily credit usage, your plan, credit balance, and Stripe customer and subscription IDs.</li>
 <li><strong>Payments:</strong> handled by Stripe. We receive payment status and the last details Stripe shares (such as the card brand and last four digits), never your full card number.</li>
 <li><strong>Technical data:</strong> IP addresses and request metadata are processed by our hosting to deliver the service and prevent abuse.</li></ul>
-<h2>How we use it</h2><p>To provide and secure Orbit, enforce message limits, process payments, respond to support requests, prevent fraud and abuse, and meet legal obligations. We do not sell or rent personal information, share it for cross-context behavioral advertising, or use your content to train AI models.</p>
+<h2>How we use it</h2><p>To provide and secure Orbit, enforce usage limits, process payments, respond to support requests, prevent fraud and abuse, and meet legal obligations. We do not sell or rent personal information, share it for cross-context behavioral advertising, or use your content to train AI models.</p>
 <h2>Service providers</h2><p>We share data only with providers that process it on our behalf: Supabase (accounts), Amazon Web Services (hosting and Amazon Bedrock models), Stripe (payments), Netlify (website hosting and support messages you send us), and, when you choose their models, other AI model providers named in the app. Amazon Bedrock does not store prompts or replies or use them to train models. Other providers handle content under their own policies. We may disclose information if required by law or to protect rights and safety.</p>
 <h2>Retention</h2><p>Account, usage, and billing records are kept while your account exists, and afterwards only as long as needed for tax, accounting, fraud-prevention, or legal reasons. Local data stays on your PC until you delete it or uninstall Orbit.</p>
 <h2>Your choices and rights</h2><p>You can request access to, correction of, or deletion of your personal information, or ask us to close your account, by contacting us through ${contactHtml(site)}. Depending on where you live (for example California, or the EU and UK), you may have additional rights, including portability and the right to complain to a regulator. We will not discriminate against you for exercising them, and we will verify requests using your account email.</p>
@@ -237,7 +237,7 @@ function acceptableUse(site) {
 <li>Commit fraud, phishing, impersonation, or identity theft; create spam; or run deceptive influence or election-manipulation campaigns.</li>
 <li>Infringe intellectual-property or privacy rights, or collect personal data unlawfully.</li>
 <li>Generate content that violates the usage policies of the model providers serving your request.</li>
-<li>Share, resell, or automate access to your account; circumvent message limits; or probe, overload, or reverse-engineer our servers.</li></ul>
+<li>Share, resell, or automate access to your account; circumvent usage limits; or probe, overload, or reverse-engineer our servers.</li></ul>
 <p>We may block requests, limit, suspend, or close accounts that violate this policy, and report illegal activity to authorities. Report abuse or security issues through ${contactHtml(site)}.</p>`);
 }
 
