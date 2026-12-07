@@ -3,7 +3,8 @@
 # printed, written to disk unencrypted, or included in the SSM command text.
 #
 # Prerequisites already stored in SSM (region us-east-1):
-#   /orbit/stripe/webhook-secret (SecureString), /orbit/stripe/plans-json (String)
+#   /orbit/stripe/webhook-secret (SecureString). The script creates the plan prices in Stripe itself
+#   and writes /orbit/stripe/plans-json.
 # Usage: powershell -ExecutionPolicy Bypass -File set-stripe-key.ps1
 param(
   [string]$InstanceId = 'i-03c98eaf894b66b8b',
@@ -13,6 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Aws)) { $Aws = 'aws' }
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $secure = Read-Host 'Paste the Stripe live secret key (sk_live_... or rk_live_...); input is hidden' -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
@@ -22,8 +24,43 @@ if ($key -notmatch '^(sk|rk)_live_[A-Za-z0-9]+$') {
   if ($key -match '^pk_') { throw 'That is the publishable key (pk_...). In Stripe > Developers > API keys, click Reveal on the Secret key (sk_live_...) and copy that instead.' }
   if ($key -match '^(sk|rk)_test_') { throw 'That is a test-mode key. Turn off Test mode in Stripe, then copy the live Secret key (sk_live_...).' }
   if ($key -match '^whsec_') { throw 'That is a webhook signing secret. Copy the Secret key (sk_live_...) from Stripe > Developers > API keys.' }
+  if ($key -match '^mk_') { throw 'That is the key ID (mk_...), not the key itself. In Stripe > Developers > API keys, click Reveal next to the Secret key and copy the value that starts with sk_live_.' }
   throw 'That is not a Stripe live secret or restricted key. Copy it from Stripe > Developers > API keys.'
 }
+
+# Creates (or reuses, by lookup key) the Stripe prices for the current plan lineup and stores the plan list in SSM.
+$lineup = @(
+  @{ id = 'plus'; name = 'Plus'; description = '1,000 messages a day, every model.'; mode = 'subscription'; amount = 500; dailyLimit = 1000; lookup = 'orbit_plus_monthly_v2' },
+  @{ id = 'pro'; name = 'Pro'; description = '3,000 messages a day, every model, priority for heavy work.'; mode = 'subscription'; amount = 1200; dailyLimit = 3000; lookup = 'orbit_pro_monthly_v2' },
+  @{ id = 'credits-5000'; name = 'Credit Pack'; description = '5,000 extra messages. One-time; never expire.'; mode = 'payment'; amount = 500; credits = 5000; lookup = 'orbit_credits_5000_v2' }
+)
+$stripe = @{ Authorization = "Bearer $key" }
+$plans = foreach ($plan in $lineup) {
+  try {
+    $found = Invoke-RestMethod -Headers $stripe "https://api.stripe.com/v1/prices?active=true&lookup_keys[]=$($plan.lookup)"
+    $price = $found.data | Select-Object -First 1
+    if (-not $price) {
+      $form = @{ currency = 'usd'; unit_amount = $plan.amount; lookup_key = $plan.lookup; 'product_data[name]' = "Orbit $($plan.name)" }
+      if ($plan.mode -eq 'subscription') { $form['recurring[interval]'] = 'month' }
+      $price = Invoke-RestMethod -Method Post -Headers $stripe -Body $form 'https://api.stripe.com/v1/prices'
+    }
+  } catch {
+    $key = $null; $stripe = $null
+    throw "Stripe rejected the key while setting up the $($plan.name) price. Use the full Secret key (sk_live_...), or a restricted key with write access to Products and Prices."
+  }
+  $entry = [ordered]@{ id = $plan.id; name = $plan.name; description = $plan.description; mode = $plan.mode; price = $price.id }
+  if ($plan.mode -eq 'subscription') { $entry.dailyLimit = $plan.dailyLimit } else { $entry.credits = $plan.credits }
+  [pscustomobject]$entry
+}
+$stripe = $null
+$tmp = [IO.Path]::GetTempFileName()
+try {
+  $body = @{ Name = '/orbit/stripe/plans-json'; Type = 'String'; Overwrite = $true; Value = (ConvertTo-Json @($plans) -Compress) } | ConvertTo-Json -Compress
+  [IO.File]::WriteAllText($tmp, $body, (New-Object Text.UTF8Encoding $false))
+  & $Aws ssm put-parameter --region $Region --cli-input-json "file://$tmp" --query Version --output text | Out-Null
+  if ($LASTEXITCODE) { throw 'Could not store the plan list in AWS SSM.' }
+} finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+Write-Host 'Stripe prices ready: Plus $5/month, Pro $12/month, Credit Pack $5.'
 
 $tmp = [IO.Path]::GetTempFileName()
 try {

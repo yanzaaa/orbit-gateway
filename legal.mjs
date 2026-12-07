@@ -155,7 +155,7 @@ function home(site, {plans, freeDailyLimit}) {
   return page(site, '/', 'AI that works on your PC', `<section class="hero">
 <div><h1>An AI that can actually use your computer.</h1>
 <p class="lede">Orbit chats, writes code, and, when you ask, takes the wheel of your browser and desktop to get real work done. Make an account and start. No API keys, no setup.</p>
-<div class="ctas">${primary}</div><p class="fine">For Windows 10 and 11. Free to start.</p></div>
+<div class="ctas">${primary}</div><p class="fine">For Windows 10 and 11. Free every day; paid plans from $5 a month.</p></div>
 <div class="stage">${orbitMark({animated: true})}</div></section>
 <section class="section" aria-labelledby="does"><h2 id="does">Ask it. Or hand it the work.</h2>
 <p>One app for thinking things through and for getting them done.</p>
@@ -164,8 +164,8 @@ function home(site, {plans, freeDailyLimit}) {
 <li><h3>Hand off the busywork</h3><p>When you ask, Orbit opens your browser, clicks, types, and moves between desktop apps to finish the task.</p></li>
 <li><h3>Stay in charge</h3><p>Orbit asks before it runs a command or edits a file, and you can stop it at any moment.</p></li>
 <li><h3>Private by default</h3><p>Your conversations and files stay on your PC. Orbit's servers pass messages to the model and keep no chat history.</p></li></ul></section>
-<section class="section" id="pricing" aria-labelledby="pricing-title"><h2 id="pricing-title">Simple pricing</h2>
-<p>Start free. Upgrade inside the app from <strong>Settings → Orbit account</strong> when you need more.</p>
+<section class="section" id="pricing" aria-labelledby="pricing-title"><h2 id="pricing-title">Generous free tier. Fair paid plans.</h2>
+<p>Orbit runs on efficient models, so the free plan covers real daily use and paid plans cost a fraction of the usual $20 a month. Upgrade inside the app from <strong>Settings → Orbit account</strong> when you need more.</p>
 <div class="plans">${cards}</div>
 <p class="note">Prices in USD. Subscriptions renew monthly until cancelled and can be cancelled any time from <strong>Manage billing</strong>. Credit packs are one-time purchases; one credit covers one message beyond your daily allowance. See the <a href="/legal/refunds">refund policy</a>.</p></section>
 <section class="section" aria-labelledby="help"><h2 id="help">Need a hand?</h2><p>Questions, billing, or account deletion: ${contactHtml(site)}.</p></section>`, {doc: false});
