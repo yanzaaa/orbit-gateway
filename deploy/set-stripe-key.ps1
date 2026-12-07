@@ -19,6 +19,9 @@ $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Trim() }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 if ($key -notmatch '^(sk|rk)_live_[A-Za-z0-9]+$') {
+  if ($key -match '^pk_') { throw 'That is the publishable key (pk_...). In Stripe > Developers > API keys, click Reveal on the Secret key (sk_live_...) and copy that instead.' }
+  if ($key -match '^(sk|rk)_test_') { throw 'That is a test-mode key. Turn off Test mode in Stripe, then copy the live Secret key (sk_live_...).' }
+  if ($key -match '^whsec_') { throw 'That is a webhook signing secret. Copy the Secret key (sk_live_...) from Stripe > Developers > API keys.' }
   throw 'That is not a Stripe live secret or restricted key. Copy it from Stripe > Developers > API keys.'
 }
 
