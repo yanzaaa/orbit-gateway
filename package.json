@@ -19,6 +19,6 @@
   },
   "dependencies": {
     "jose": "^6.2.0",
-    "stripe": "^23.2.0"
+    "stripe": "^23.3.0"
   }
 }
